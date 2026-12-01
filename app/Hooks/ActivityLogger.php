@@ -228,10 +228,14 @@ class ActivityLogger implements BootableWpHookInterface
       return;
     }
 
+    // 機密情報を含む可能性があるオプション名の場合は値をマスクする
+    $is_sensitive = (bool) preg_match('/password|secret|token|key|auth|api_key|nonce/i', $option);
+    $mask         = fn(mixed $v): string => $is_sensitive ? '[REDACTED]' : (is_scalar($v) ? (string) $v : wp_json_encode($v));
+
     $this->log('option_updated', [
       'option'    => $option,
-      'old_value' => is_scalar($old_value) ? (string) $old_value : wp_json_encode($old_value),
-      'new_value' => is_scalar($new_value) ? (string) $new_value : wp_json_encode($new_value),
+      'old_value' => $mask($old_value),
+      'new_value' => $mask($new_value),
     ]);
   }
 

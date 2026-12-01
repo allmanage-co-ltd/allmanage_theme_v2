@@ -17,6 +17,7 @@
 ### Changed
 - `app/Hooks/AccessLog.php`: `skip_local` 設定を参照するよう変更（ローカル環境でのアクセスログ記録可否を設定で制御）
 - `app/Hooks/ActivityLogger.php`: `delete_user` フックのパラメータ数を修正（3→2）。`auto-draft` ステータスの投稿更新ログをスキップ。`recovery_*` オプション更新をスキップ
+- `app/Hooks/ActivityLogger.php`: `onOptionUpdated` で機密情報を含むオプション名（password/secret/token/key等）の値を `[REDACTED]` にマスクするよう修正（セキュリティ対応）
 - `app/Error/AppError.php`: `error_mode` 設定に応じて表示切り替えを実装
 - `views/app/admin/log-viewer.php`: WPオプション名を日本語ラベルで表示する `$option_labels` マップを追加
 - `app/Hooks/EditAdministratorMenu.php`: 投稿メニューを完全削除し、直接URL経由のアクセスもブロック
