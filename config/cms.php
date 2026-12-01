@@ -33,11 +33,14 @@ return [
    */
   'taxonomies'        => [
     'news_cat' => [
-      'post_type'    => 'news',
-      'label'        => 'カテゴリー',
-      'hierarchical' => true,
-      'public'       => true,
-      'show_ui'      => true,
+      'post_type'     => 'news',
+      'label'         => 'カテゴリー',
+      'hierarchical'  => true,
+      'public'        => true,
+      'show_ui'       => true,
+      'default_terms' => [
+        ['name' => 'お知らせ', 'slug' => 'info'],
+      ],
     ],
   ],
 

@@ -21,6 +21,9 @@
 - `app/Error/AppError.php`: `error_mode` 設定に応じて表示切り替えを実装
 - `views/app/admin/log-viewer.php`: WPオプション名を日本語ラベルで表示する `$option_labels` マップを追加
 - `app/Hooks/EditAdministratorMenu.php`: 投稿メニューを完全削除し、直接URL経由のアクセスもブロック
+- `app/Hooks/RegisterTaxonomy.php`: タクソノミー登録時に `default_terms` が定義されていれば自動でタームを挿入する機能を追加（冪等・未登録チェックあり）
+- `config/cms.php`: `news_cat` にデフォルトターム「お知らせ / info」を追加
+- `app/Hooks/SavePostTaxonomyRequired.php`: タクソノミー未選択時のエラー表示をモーダルダイアログに変更（標準通知と被って見逃しやすかったため）
 - `app/Hooks/EditAdministratorMenu.php`: `blockPostPages()` でカスタム投稿の編集URL（post_typeなし）を誤ってブロックしていた問題を修正。`post_type=post` の場合のみブロックするよう変更
 - `app/Hooks/EditClientMenu.php`: `removeMenusForEditor()` でデフォルト表示メニューを `config/menu.php` の `default` キーから取得するよう変更
 - `config/menu.php`: クライアントメニューの設定を `hidden` 方式から `visible.default` ホワイトリスト方式に変更
