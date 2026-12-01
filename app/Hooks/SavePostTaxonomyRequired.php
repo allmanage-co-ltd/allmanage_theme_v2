@@ -74,10 +74,10 @@ class SavePostTaxonomyRequired implements BootableWpHookInterface
   }
 
   /**
-   * エラー通知の表示
+   * エラー通知をモーダルダイアログで表示する
    *
    * - taxonomy_error クエリパラメータが付与されている場合にのみ表示する
-   * - 未選択のタクソノミーに対応するエラーメッセージを出力する
+   * - 標準の admin_notices に埋もれないようモーダルで前面に出す
    */
   public function showErrorNotice(): void
   {
@@ -88,7 +88,26 @@ class SavePostTaxonomyRequired implements BootableWpHookInterface
 
     if ($message === '') return;
 
-    echo '<div class="notice notice-error"><p>' . esc_html($message) . '</p></div>';
+    $msg = esc_html($message);
+    echo <<<HTML
+      <div id="taxonomy-error-overlay" style="
+        position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:999999;
+        display:flex;align-items:center;justify-content:center;">
+        <div style="
+          background:#fff;border-radius:8px;padding:36px 40px;max-width:420px;width:90%;
+          box-shadow:0 8px 32px rgba(0,0,0,.25);text-align:center;">
+          <div style="font-size:48px;line-height:1;margin-bottom:16px;">⚠️</div>
+          <p style="font-size:16px;font-weight:700;color:#cc1818;margin:0 0 8px;">保存できませんでした</p>
+          <p style="font-size:14px;color:#3c434a;margin:0 0 24px;">{$msg}</p>
+          <button onclick="document.getElementById('taxonomy-error-overlay').remove()"
+            style="
+              background:#cc1818;color:#fff;border:none;border-radius:4px;
+              padding:10px 32px;font-size:14px;font-weight:700;cursor:pointer;">
+            OK
+          </button>
+        </div>
+      </div>
+    HTML;
   }
 
   /**
