@@ -3,6 +3,14 @@
 use App\Error\AppError;
 use App\Hooks\Core\HooksAutoLoader;
 
+// WP コアが set_exception_handler を上書きするため、after_setup_theme で再登録する
+// これによりフックコールバック内の未捕捉例外も AppError に流れる
+add_action('after_setup_theme', static function (): void {
+  set_exception_handler(static function (\Throwable $e): void {
+    AppError::abort($e);
+  });
+});
+
 /**---------------------------------------------
  * アプリケーション起動クラス
  * ---------------------------------------------

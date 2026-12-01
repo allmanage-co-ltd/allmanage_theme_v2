@@ -21,8 +21,11 @@ final class AppError implements AbortAppErrorInterface
    */
   public static function abort(\Throwable $throwable): never
   {
-    // ローカル環境の場合はスタックトレースを出力して処理を止める
-    if (Runtime::isLocal()) {
+    // error_mode: 'admin' または auto かつローカルの場合は生メッセージを表示
+    $mode = Config::get('app.error_mode', 'auto');
+    $show_raw = $mode === 'admin' || ($mode === 'auto' && Runtime::isLocal());
+
+    if ($show_raw) {
       self::exiter($throwable->getMessage());
     }
 

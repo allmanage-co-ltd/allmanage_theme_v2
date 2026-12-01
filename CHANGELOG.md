@@ -2,6 +2,27 @@
 
 ---
 
+## [Unreleased] - 2026-12-01
+
+### Added
+- `app/Hooks/ActivityLogger.php`: WP管理画面アクティビティログ記録クラスを新規作成。投稿・ページ編集（コンテンツdiff付き）・メディアアップロード/削除・テーマ/プラグインファイル編集・ユーザーログイン/ログアウトを記録する
+- `app/Services/Logger/Logger.php`: `activity()` ログチャンネルを追加（`/storage/logs/activity/` に日別で出力）
+- `config/logger.php`: アクティビティログ設定（`logger.activity`）を追加
+- `config/cms.php`: 「ログビューワー」管理画面オプションページを登録
+- `views/app/admin/log-viewer.php`: ログビューワーView。日付・イベント種別フィルタ、IP/UA/ログイン状態/diff表示、ページネーション対応
+- `app/Plugins/CloudSecure.php` / `CloudSecureHook.php`: CloudSecure WP Security のデフォルト設定自動注入クラスを追加。SiteGuardHook と同様の `theme_defaults_applied` フラグで管理
+- `config/app.php`: `error_mode` 設定を追加（`auto` / `admin` / `client`）。ローカル/本番のエラー表示を切り替え可能にする
+
+### Changed
+- `app/Hooks/ActivityLogger.php`: `delete_user` フックのパラメータ数を修正（3→2）。`auto-draft` ステータスの投稿更新ログをスキップ。`recovery_*` オプション更新をスキップ
+- `app/Error/AppError.php`: `error_mode` 設定に応じて表示切り替えを実装
+- `views/app/admin/log-viewer.php`: WPオプション名を日本語ラベルで表示する `$option_labels` マップを追加
+- `app/Hooks/EditAdministratorMenu.php`: 投稿メニューを完全削除し、直接URL経由のアクセスもブロック
+- `config/plugin.php`: SiteGuard をコメントアウトし CloudSecure WP Security を必須プラグインに変更
+- `bootstrap/app.php`: `after_setup_theme` で例外ハンドラを再登録し、WPフック内例外を確実にキャッチ
+
+---
+
 ## [Unreleased] - 2026-11-13
 
 ### Added

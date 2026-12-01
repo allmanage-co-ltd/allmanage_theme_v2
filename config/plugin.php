@@ -11,10 +11,15 @@ return [
    *         plugin-install.php?s={repo}&tab=search&type=term
    */
   'musts' => [
+    // [
+    //   'name' => 'SiteGuard WP Plugin',
+    //   'slug' => 'siteguard/siteguard.php',
+    //   'repo' => 'siteguard',
+    // ],
     [
-      'name' => 'SiteGuard WP Plugin',
-      'slug' => 'siteguard/siteguard.php',
-      'repo' => 'siteguard',
+      'name' => 'CloudSecure WP Security',
+      'slug' => 'cloudsecure-wp-security/cloudsecure-wp-security.php',
+      'repo' => 'cloudsecure-wp-security',
     ],
     [
       'name' => 'WPvivid Backup Plugin',

@@ -21,6 +21,16 @@ return [
   ],
 
   /**
+   * app/Error/AppError.phpで参照
+   *
+   * エラー表示モード
+   * - 'client'  : エラーコードのみ表示（本番向け）
+   * - 'admin'   : 例外メッセージをそのまま表示（開発確認用）
+   * - 'auto'    : ローカル環境なら admin、本番なら client（デフォルト）
+   */
+  'error_mode'        => 'auto',
+
+  /**
    * app/Services/Http/Runtime.phpで参照
    *
    * 実行環境判定
