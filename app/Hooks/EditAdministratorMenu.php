@@ -58,8 +58,10 @@ class EditAdministratorMenu implements BootableWpHookInterface
     $screen = $_GET['post_type'] ?? null;
     $page   = $GLOBALS['pagenow'] ?? '';
 
+    // $screen === null だとカスタム投稿の編集URL（post.php?post=9&action=edit）も巻き込むため
+    // post_type が明示的に 'post' の場合のみブロックする
     $is_post_page = in_array($page, ['edit.php', 'post-new.php', 'post.php'], true)
-      && ($screen === null || $screen === 'post');
+      && $screen === 'post';
 
     if ($is_post_page) {
       wp_redirect(admin_url());

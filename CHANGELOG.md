@@ -21,6 +21,7 @@
 - `app/Error/AppError.php`: `error_mode` 設定に応じて表示切り替えを実装
 - `views/app/admin/log-viewer.php`: WPオプション名を日本語ラベルで表示する `$option_labels` マップを追加
 - `app/Hooks/EditAdministratorMenu.php`: 投稿メニューを完全削除し、直接URL経由のアクセスもブロック
+- `app/Hooks/EditAdministratorMenu.php`: `blockPostPages()` でカスタム投稿の編集URL（post_typeなし）を誤ってブロックしていた問題を修正。`post_type=post` の場合のみブロックするよう変更
 - `app/Hooks/EditClientMenu.php`: `removeMenusForEditor()` でデフォルト表示メニューを `config/menu.php` の `default` キーから取得するよう変更
 - `config/menu.php`: クライアントメニューの設定を `hidden` 方式から `visible.default` ホワイトリスト方式に変更
 - `config/plugin.php`: CloudSecure WP Security のプラグインスラッグを修正（`cloudsecure-wp-security.php` → `cloudsecure-wp.php`）
