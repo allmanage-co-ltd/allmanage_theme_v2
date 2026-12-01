@@ -38,7 +38,8 @@ class AccessLog implements BootableWpHookInterface
    */
   public function log(): void
   {
-    if (Runtime::isBot() || Runtime::isLocal()) {
+    $skip_local = Config::get('logger.skip_local', true);
+    if (Runtime::isBot() || ($skip_local && Runtime::isLocal())) {
       return;
     }
 

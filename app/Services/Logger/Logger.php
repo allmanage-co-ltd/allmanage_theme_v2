@@ -19,6 +19,7 @@ class Logger
   private static ?MonoLogger $app = null;
   private static ?MonoLogger $access = null;
   private static ?MonoLogger $error = null;
+  private static ?MonoLogger $activity = null;
 
   /**
    * アプリログ（日別）
@@ -42,6 +43,14 @@ class Logger
   public static function error(): ?MonoLogger
   {
     return self::$error ??= self::createLogger('error', 'logger.error.use', 'logger.error.dir');
+  }
+
+  /**
+   * アクティビティログ（日別）: 投稿編集・メディア・ファイル編集・ログイン
+   */
+  public static function activity(): ?MonoLogger
+  {
+    return self::$activity ??= self::createLogger('activity', 'logger.activity.use', 'logger.activity.dir');
   }
 
   /**

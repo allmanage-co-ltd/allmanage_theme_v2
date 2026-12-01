@@ -10,19 +10,28 @@
  */
 return [
   /**
+   * ローカル・テストサイトでのログ記録を全チャンネルでスキップするか
+   * true: 本番のみ記録 / false: ローカルでも記録
+   * 判定は Runtime::isLocal()（config/app.php の runtime.local）に基づく
+   */
+  'skip_local' => false,
+
+  /**
    * アプリケーションログ設定
    */
   'app'    => [
-    'use' => true,
-    'dir' => '/storage/logs/app/',
+    'use'            => true,
+    'dir'            => '/storage/logs/app/',
+    'retention_days' => 30,
   ],
 
   /**
    * アクセスログ設定
    */
   'access' => [
-    'use'     => true, // アクセスを有効にするか
-    'dir'     => '/storage/logs/access/',
+    'use'            => true,
+    'dir'            => '/storage/logs/access/',
+    'retention_days' => 30,
     'channel' => 'access',
     /**
      * アクセスログを記録するフックタイミング
@@ -52,12 +61,22 @@ return [
   ],
 
   /**
+   * アクティビティログ設定（投稿編集・メディア・ファイル編集・ログイン）
+   */
+  'activity' => [
+    'use'            => true,
+    'dir'            => '/storage/logs/activity/',
+    'retention_days' => 60,
+  ],
+
+  /**
    * エラーログ設定
    */
   'error'  => [
-    'use'     => true,
-    'dir'     => '/storage/logs/error/',
-    'content' => [
+    'use'            => true,
+    'dir'            => '/storage/logs/error/',
+    'retention_days' => 90,
+    'content'        => [
       \App\Enums\LogFieldEnum::RequestId,
       \App\Enums\LogFieldEnum::Ip,
       \App\Enums\LogFieldEnum::Ua,

@@ -308,6 +308,14 @@ class Scanner
                 <span id="cc-scan-status" class="cc-scan-status"></span>
             </div>
 
+            <div class="cc-notice">
+                <span class="dashicons dashicons-info-outline" style="font-size:16px;vertical-align:middle;margin-right:4px;color:#0d6efd;"></span>
+                <strong>スキャンの制限について：</strong>
+                <code>HttpOnly</code> 属性が付いた Cookie（例：<code>wordpress_logged_in_*</code>、<code>PHPSESSID</code>）は、
+                JavaScript からアクセスできないため<strong>スキャン結果に「検出」と表示されません</strong>。
+                これはブラウザのセキュリティ仕様によるもので、Cookie 自体は正常に発行されています。
+            </div>
+
             <!-- カテゴリタブ -->
             <div class="cc-scanner__tabs" id="cc-tabs">
                 <button type="button" class="cc-tab cc-tab--active" data-tab="all">すべて</button>
@@ -377,6 +385,8 @@ class Scanner
         </div>
 
         <style>
+        .cc-notice { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 10px 14px; margin-bottom: 20px; font-size: 13px; line-height: 1.6; color: #1e3a5f; }
+        .cc-notice code { background: #dbeafe; padding: 1px 5px; border-radius: 3px; font-size: 12px; }
         .cc-scanner { max-width: 1200px; }
         .cc-scanner__title { display: flex; align-items: center; margin-bottom: 8px; }
         .cc-scanner__lead { color: #3c434a; margin-bottom: 20px; line-height: 1.7; }

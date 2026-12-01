@@ -57,7 +57,7 @@ class EditClientMenu implements BootableWpHookInterface
   public function removeMenusForEditor()
   {
     // 表示するメニューを組み立てる
-    $keep_menus = [];
+    $keep_menus = $this->visible_custom_menus['default'] ?? [];
 
     if (!empty($this->visible_custom_menus['post_type'])) {
       foreach ($this->visible_custom_menus['post_type'] as $post_type) {

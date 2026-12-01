@@ -97,6 +97,19 @@ return [
       'view'       => 'csv-in-exporter.php',
     ],
     /**
+     * アクティビティログビューワー
+     */
+    'log-viewer' => [
+      'show'       => true,
+      'page_title' => 'ログビューワー',
+      'menu_title' => 'ログビューワー',
+      'capability' => 'manage_options',
+      'slug'       => 'log-viewer',
+      'view'       => 'log-viewer.php',
+      'icon'       => 'dashicons-list-view',
+      'position'   => 80,
+    ],
+    /**
    * 管理画面にmwformのお問い合わせ履歴ページを表示
    * 202611.履歴をデータベースに履歴を残さない方針になったため不要
    */

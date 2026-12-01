@@ -18,7 +18,7 @@ return [
     // ],
     [
       'name' => 'CloudSecure WP Security',
-      'slug' => 'cloudsecure-wp-security/cloudsecure-wp-security.php',
+      'slug' => 'cloudsecure-wp-security/cloudsecure-wp.php',
       'repo' => 'cloudsecure-wp-security',
     ],
     [

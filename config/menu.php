@@ -10,20 +10,26 @@ return [
   'client_menu' => [
 
     /**
-     * 隠したいメニューを記載
-     */
-    'hidden'         => [
-      'index.php',    // ダッシュボード
-      'edit.php',     // 投稿・固定ページ
-      'upload.php',   // メディア
-      'profile.php',  // プロフィール
-    ],
-
-    /**
      * 表示したいメニューを記載
      */
     'visible'        => [
+      // WordPress標準メニュー
+      'default' => [
+        // 'index.php',    // ダッシュボード
+        // 'edit.php',     // 投稿
+        // 'edit.php?post_type=page', // 固定ページ
+        'upload.php',   // メディア
+        // 'themes.php',              // 外観
+        // 'plugins.php',             // プラグイン
+        // 'users.php',               // ユーザー
+        // 'profile.php',             // プロフィール
+        // 'tools.php',               // ツール
+        // 'options-general.php',     // 設定
+      ],
+
+      // edit.php?post_type={post_type}
       'post_type' => array_keys(config('cms.post_types') ?? []),
+
       // admin.php?page={option}
       'option'    => [
         'usc-e-shop/usc-e-shop.php', // ウェルカート
