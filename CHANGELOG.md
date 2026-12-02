@@ -2,7 +2,7 @@
 
 ---
 
-## [Unreleased] - 2026-12-01
+## [Unreleased] - 2026-12-02
 
 ### Added
 - `app/Hooks/ActivityLogger.php`: WP管理画面アクティビティログ記録クラスを新規作成。投稿・ページ編集（コンテンツdiff付き）・メディアアップロード/削除・テーマ/プラグインファイル編集・ユーザーログイン/ログアウトを記録する
@@ -25,6 +25,7 @@
 - `config/cms.php`: `news_cat` にデフォルトターム「お知らせ / info」を追加
 - `app/Hooks/SavePostTaxonomyRequired.php`: タクソノミー未選択時のエラー表示をモーダルダイアログに変更（標準通知と被って見逃しやすかったため）
 - `app/Hooks/EditAdministratorMenu.php`: `blockPostPages()` でカスタム投稿の編集URL（post_typeなし）を誤ってブロックしていた問題を修正。`post_type=post` の場合のみブロックするよう変更
+- `app/Hooks/EditAdministratorMenu.php`: カスタム投稿の編集ページもリダイレクトされる副作用が確認されたため `blockPostPages()` フックを完全削除
 - `app/Hooks/EditClientMenu.php`: `removeMenusForEditor()` でデフォルト表示メニューを `config/menu.php` の `default` キーから取得するよう変更
 - `config/menu.php`: クライアントメニューの設定を `hidden` 方式から `visible.default` ホワイトリスト方式に変更
 - `config/plugin.php`: CloudSecure WP Security のプラグインスラッグを修正（`cloudsecure-wp-security.php` → `cloudsecure-wp.php`）
