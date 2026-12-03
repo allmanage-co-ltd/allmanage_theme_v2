@@ -5,7 +5,7 @@
 # wp-login.phpへのアクセスを特定IPのみに制限
 # ===============================
 # <Files "wp-login.php">
-#     Require ip ここに許可するIPアドレス
+#     Require ip
 # </Files>
 
 # ===============================

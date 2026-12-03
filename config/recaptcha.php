@@ -21,21 +21,16 @@ return [
    */
   'turnstile' => [
 
-    'sitekey'   => '',
-    'secretkey' => '',
+    // キーは wp-config.php に定数で定義する（git管理外）
+    // define('TURNSTILE_SITEKEY', 'your-site-key');
+    // define('TURNSTILE_SECRETKEY', 'your-secret-key');
+    'sitekey'   => defined('TURNSTILE_SITEKEY') ? TURNSTILE_SITEKEY : '',
+    'secretkey' => defined('TURNSTILE_SECRETKEY') ? TURNSTILE_SECRETKEY : '',
 
     // エラーメッセージ
     'messages'  => [
       'no_token'         => 'スパム対策のチェックを行ってください。',
       'turnstile_failed' => 'ブロックされました。もう一度お試しください。',
-    ],
-
-    /**
-     * 管理画面
-     */
-    'login'     => [
-      // ログインフォームで有効化するかどうか
-      'use_add_turnstile' => false,
     ],
 
     /**
@@ -64,6 +59,14 @@ return [
       </div>
       <div class="u-ta_center">[mwform_hidden name="turnstile-check" value="0"][mwform_error keys="turnstile-check"]</div>
       HTML,
+    ],
+
+    /**
+     * 管理画面
+     */
+    'login'     => [
+      // ログインフォームで有効化するかどうか
+      'use_add_turnstile' => false,
     ],
   ],
 ];

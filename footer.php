@@ -1,10 +1,21 @@
 <?php
+
 /**---------------------------------------------
  * ビュー描画の起点
  * ---------------------------------------------
- * App\WordPress\Presenter\Viewで表示制御していますので
- * コーディング関連は全てviewsの中身を編集してください。
+ * コーディング関連は views/layout/ の中身を編集してください。
  *
- * ※テーマ直下のファイルは一切編集しないようにしています。
+ * ■ ページごとに別のフッターを使いたい場合はここで分岐する
+ *
+ * 例）LP（スラッグ: lp）だけ footer-lp を使う場合:
+ *
+ *   if (is_page('lp')) {
+ *     the_layout('footer-lp');
+ *   } else {
+ *     the_layout('footer');
+ *   }
+ *
+ * 投稿タイプで分岐する場合は is_singular('news') 等を使う。
+ * 使える条件分岐タグ: https://developer.wordpress.org/themes/basics/conditional-tags/
  */
 the_layout('footer');
