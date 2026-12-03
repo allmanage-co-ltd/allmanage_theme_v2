@@ -19,10 +19,16 @@ the_component('totop');
             <!-- <img src="<?= config('seo.logo_white') ?>" alt="<?= config('seo.name'); ?>" class="logo_white"> -->
           </a>
         </div>
-        <div class="l-footer__address">〒550-0014<br>大阪市西区北堀江2-2-7 北堀江GATEビル5F</div>
+        <div class="l-footer__address">
+          <?= config('seo.zip'); ?><br>
+          <?= config('seo.address'); ?>
+        </div>
         <div class="l-footer__tel">
-          <a href="tel:00000000000" class="num">000-0000-0000</a>
-          <div class="txt">平日 10:00-18:00<br>土日祝休</div>
+          TEL：<a href="tel:<?= config('seo.tel'); ?>" class="num"><?= config('seo.tel'); ?></a>
+          <?php if (!empty(config('seo.fax'))): ?>
+            <br>FAX：<a href="tel:<?= config('seo.fax'); ?>" class="num"><?= config('seo.fax'); ?></a>
+          <?php endif; ?>
+          <div class="txt"><?= config('seo.business_hours'); ?></div>
         </div>
       </div>
       <?php the_layout('footer-navi'); ?>

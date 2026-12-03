@@ -560,7 +560,6 @@ html:active-view-transition-type(back)::view-transition-new(root) {
   float: left;
   height: 100%;
   min-height: 1px;
-  display: none;
 }
 [dir=rtl] .slick-slide {
   float: right;
@@ -569,6 +568,9 @@ html:active-view-transition-type(back)::view-transition-new(root) {
   display: block;
 }
 .slick-slide.slick-loading img {
+  display: none;
+}
+.slick-slide {
   display: none;
 }
 .slick-slide.dragging img {
@@ -3860,6 +3862,32 @@ html:active-view-transition-type(back)::view-transition-new(root) {
     padding: 2rem 0;
   }
 }
+.p-privacy__lead p, .p-privacy__item dd p {
+  margin: 0;
+}
+.p-privacy__lead p + p, .p-privacy__item dd p + p {
+  margin-top: 0.5em;
+}
+.p-privacy__subttl {
+  font-weight: 700;
+  margin-top: 1.5em;
+  margin-bottom: 0.5em;
+}
+.p-privacy__label {
+  font-weight: 700;
+  margin-bottom: 0.25em;
+}
+.p-privacy__group + .p-privacy__group {
+  margin-top: 1em;
+}
+.p-privacy__box {
+  margin-top: 1em;
+  margin-bottom: 1em;
+}
+.p-privacy__item dd a {
+  overflow-wrap: anywhere;
+}
+
 /*============================================
 
   NEWS
@@ -5143,6 +5171,4 @@ div.wpforms-container-full .wpforms-confirmation-container-full .c-btn__icon {
   width: 3.2rem !important;
   height: 0.55rem !important;
   margin-left: 0.5rem !important;
-}
-
-/*# sourceMappingURL=style.css.map */
+}/*# sourceMappingURL=style.css.map */

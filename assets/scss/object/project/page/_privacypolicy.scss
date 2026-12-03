@@ -84,3 +84,53 @@
 
   @include mq(ss) {}
 }
+
+.p-privacy {
+
+  // 段落間の余白
+  &__lead,
+  &__item dd {
+    p {
+      margin: 0;
+
+      &+p {
+        margin-top: 0.5em;
+      }
+    }
+  }
+
+  // 小見出し
+  &__subttl {
+    font-weight: 700;
+    margin-top: 1.5em;
+    margin-bottom: 0.5em;
+  }
+
+  // 項目内の見出し
+  &__label {
+    font-weight: 700;
+    margin-bottom: 0.25em;
+  }
+
+  // グループ間の余白
+  &__group {
+    &+& {
+      margin-top: 1em;
+    }
+  }
+
+  // ボックス前後の余白
+  &__box {
+    margin-top: 1em;
+    margin-bottom: 1em;
+  }
+
+  // 外部リンクの折り返し
+  &__item {
+    dd {
+      a {
+        overflow-wrap: anywhere;
+      }
+    }
+  }
+}
