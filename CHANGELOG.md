@@ -2,7 +2,7 @@
 
 ---
 
-## [Unreleased] - 2026-12-02
+## [Unreleased] - 2026-12-03
 
 ### Added
 - `app/Hooks/ActivityLogger.php`: WP管理画面アクティビティログ記録クラスを新規作成。投稿・ページ編集（コンテンツdiff付き）・メディアアップロード/削除・テーマ/プラグインファイル編集・ユーザーログイン/ログアウトを記録する
@@ -10,7 +10,8 @@
 - `app/Services/Logger/Logger.php`: `activity()` ログチャンネルを追加（`/storage/logs/activity/` に日別で出力）
 - `config/logger.php`: アクティビティログ設定（`logger.activity`）を追加。全チャンネルに `retention_days` を追加。`skip_local` オプション追加（ローカル環境でのログ記録を制御）
 - `config/cms.php`: 「ログビューワー」管理画面オプションページを登録
-- `views/app/admin/log-viewer.php`: ログビューワーView。日付・イベント種別フィルタ、IP/UA/ログイン状態/diff表示、ページネーション対応
+- `views/app/admin/log-viewer.php`: ログビューワーView。日付・イベント種別フィルタ、IP/UA/ログイン状態/diff表示、ページネーション対応（アクティビティタブ）
+- `views/app/admin/log-viewer.php`: アクセスログタブを追加。`/storage/logs/access/` の日別ログを表示。メソッド・URI・ステータス・IP・UA表示、/wp-admin除外、IP/URIフィルタ対応
 - `app/Plugins/CloudSecure.php` / `CloudSecureHook.php`: CloudSecure WP Security のデフォルト設定自動注入クラスを追加。SiteGuardHook と同様の `theme_defaults_applied` フラグで管理
 - `config/app.php`: `error_mode` 設定を追加（`auto` / `admin` / `client`）。ローカル/本番のエラー表示を切り替え可能にする
 
