@@ -16,6 +16,14 @@
 - `config/app.php`: `error_mode` 設定を追加（`auto` / `admin` / `client`）。ローカル/本番のエラー表示を切り替え可能にする
 
 ### Changed
+- `app/Services/Logger/AccessLogReader.php` / `ActivityLogReader.php` を新規作成し、`views/app/admin/log-viewer.php` のPHPロジック（期間解決・ログ読み込み・フィルタリング・ページネーション・不審アクセス検出）を分離。ビューファイルを206行削減
+- `views/app/admin/log-viewer.php`: アクセスログタブのフィルタを改善。「UA（ユーザー種別）」を「ログイン状態」と「ユーザーエージェント（部分一致テキスト）」に分離。IP絞り込みをテキスト入力に変更。出現IP一覧パネルを削除。管理画面（/wp-admin）をデフォルト非表示にしチェックボックスで表示切り替え可能に。不審なアクセス（Bot・コアファイル攻撃試行等）を検出してページ上部に通知バナーで表示する機能を追加
+- `views/app/admin/log-viewer.php`: アクセスログ日付指定を単日選択から範囲（date_from / date_to）に変更。デフォルト当日。複数日ファイルをマージして表示する。favicon.ico / robots.txt 等ノイズURIをデフォルト非表示にしチェックボックスで切り替え可能に。タブ順をアクセスログ→アクティビティに変更、デフォルトタブもアクセスログに
+- `views/app/admin/log-viewer.php`: 不審アクセス通知バナーの各カテゴリ行をクリックで展開してテーブル（日時・URI・Status・IP・UA）を表示するアコーディオン機能を追加
+- `views/app/admin/log-viewer.php`: ノイズURIフィルタを個別チェックボックスに分離。「favicon.ico を表示」（show_favicon）・「robots / sitemap を表示」（show_bots）をそれぞれ独立して制御可能に
+- `views/app/admin/log-viewer.php`: テーブルエリア上部に件数・期間表示と絞り込み/リセット操作バーを追加。絞り込みパネルのボタンをアイコン付きレイアウトに変更（リセットはゴミ箱アイコン）。バナーの不審アクセスリストをフレックス縦並びに変更しテーブルを段落として展開するように修正
+- `views/app/admin/log-viewer.php`: アクティビティタブの絞り込みを強化。日付を単日選択から範囲（act_date_from / act_date_to）に変更、IP絞り込みをテキスト部分一致入力に変更、UA（部分一致）・ユーザーIDフィルタを追加、テーブルエリア上部に件数バーとゴミ箱リセット追加、フィルタ結果空時の empty-state 表示対応
+- `views/app/admin/log-viewer.php`: アクセスログ・アクティビティタブの期間絞り込みをセレクトボックス方式に変更。本日/過去7日間（デフォルト）/過去30日間/過去60日間/全て/カスタムから選択可。カスタム選択時のみ日付入力を表示。トップバーに期間セレクトを配置し絞り込みボタンを削除、件数を右側に移動
 - `app/Hooks/AccessLog.php`: `skip_local` 設定を参照するよう変更（ローカル環境でのアクセスログ記録可否を設定で制御）
 - `app/Hooks/ActivityLogger.php`: `delete_user` フックのパラメータ数を修正（3→2）。`auto-draft` ステータスの投稿更新ログをスキップ。`recovery_*` オプション更新をスキップ
 - `app/Hooks/ActivityLogger.php`: `onOptionUpdated` で機密情報を含むオプション名（password/secret/token/key等）の値を `[REDACTED]` にマスクするよう修正（セキュリティ対応）
