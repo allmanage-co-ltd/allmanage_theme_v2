@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Hooks;
 
 use App\Interfaces\BootableWpHookInterface;
+use App\Services\Logger\AccessLogReader;
 
 /**---------------------------------------------
  * セキュリティ強化フッククラス
@@ -40,6 +41,19 @@ class SetupSecurity implements BootableWpHookInterface
 
     // post タイプへのスパム投稿をブロック（新規作成のみ対象）
     add_filter('wp_insert_post_empty_content', $this->blockSpamPost(...), 10, 2);
+
+    // ブロック済みIPからのアクセスを早期に遮断する
+    add_action('init', $this->blockBannedIp(...), 1);
+
+    // IPブロック/解除 Ajax ハンドラ（管理者専用）
+    add_action('wp_ajax_allmanage_block_ip',   $this->ajaxBlockIp(...));
+    add_action('wp_ajax_allmanage_unblock_ip', $this->ajaxUnblockIp(...));
+
+    // 高リスク10件以上のIPを1時間ごとに自動ブロックする
+    add_action('allmanage_auto_block_check', $this->runAutoBlock(...));
+    if (!wp_next_scheduled('allmanage_auto_block_check')) {
+      wp_schedule_event(time(), 'hourly', 'allmanage_auto_block_check');
+    }
 
     // コメント機能の完全無効化
     add_action('admin_init', $this->disableComments(...));
@@ -152,5 +166,135 @@ class SetupSecurity implements BootableWpHookInterface
     }
 
     return $maybe_empty;
+  }
+
+  /**
+   * アクセスログを解析して高リスク10件以上のIPを自動ブロックする。
+   *
+   * WP-Cron で1時間ごとに実行される。タブを開かなくてもブロックが機能する。
+   */
+  public function runAutoBlock(): void
+  {
+    $result = AccessLogReader::query(['period' => 'month']);
+
+    /** @var list<array{ip: string, level: string}> $suspicious */
+    $suspicious = $result['suspicious_entries'] ?? [];
+    if (empty($suspicious)) {
+      return;
+    }
+
+    // IP別の高リスク件数を集計する
+    $ip_high_counts = [];
+    foreach ($suspicious as $entry) {
+      $ip = (string) ($entry['ip'] ?? '');
+      if ($ip === '' || $ip === '不明') {
+        continue;
+      }
+      if (($entry['level'] ?? '') === 'high') {
+        $ip_high_counts[$ip] = ($ip_high_counts[$ip] ?? 0) + 1;
+      }
+    }
+
+    $blocked_ips = get_option('allmanage_blocked_ips', []);
+    if (!is_array($blocked_ips)) {
+      $blocked_ips = [];
+    }
+
+    $newly_blocked = [];
+    foreach ($ip_high_counts as $ip => $count) {
+      if ($count >= 10 && !in_array($ip, $blocked_ips, true)) {
+        $blocked_ips[]   = $ip;
+        $newly_blocked[] = $ip;
+      }
+    }
+
+    if (!empty($newly_blocked)) {
+      update_option('allmanage_blocked_ips', $blocked_ips, false);
+    }
+  }
+
+  /**
+   * ブロック済みIPからのリクエストを早期に拒否する。
+   *
+   * init の優先度 1 で実行し、テーマや他プラグインより先に遮断する。
+   * X-Forwarded-For は信頼できないため REMOTE_ADDR のみ参照する。
+   */
+  public function blockBannedIp(): void
+  {
+    $blocked_ips = get_option('allmanage_blocked_ips', []);
+    if (empty($blocked_ips)) {
+      return;
+    }
+
+    $remote_addr = $_SERVER['REMOTE_ADDR'] ?? '';
+    if (!$remote_addr || !in_array($remote_addr, (array) $blocked_ips, true)) {
+      return;
+    }
+
+    status_header(403);
+    nocache_headers();
+    exit('Access Denied');
+  }
+
+  /**
+   * Ajax: IPをブロックリストに追加する（管理者専用）
+   */
+  public function ajaxBlockIp(): void
+  {
+    if (!current_user_can('manage_options')) {
+      wp_send_json_error('権限がありません', 403);
+    }
+
+    $nonce = sanitize_text_field($_POST['nonce'] ?? '');
+    if (!wp_verify_nonce($nonce, 'allmanage_block_ip')) {
+      wp_send_json_error('nonceが無効です', 403);
+    }
+
+    $ip = sanitize_text_field($_POST['ip'] ?? '');
+    if (!$ip || !filter_var($ip, FILTER_VALIDATE_IP)) {
+      wp_send_json_error('IPアドレスが無効です', 400);
+    }
+
+    $blocked = get_option('allmanage_blocked_ips', []);
+    if (!is_array($blocked)) {
+      $blocked = [];
+    }
+
+    if (!in_array($ip, $blocked, true)) {
+      $blocked[] = $ip;
+      update_option('allmanage_blocked_ips', $blocked, false);
+    }
+
+    wp_send_json_success(['ip' => $ip, 'blocked' => $blocked]);
+  }
+
+  /**
+   * Ajax: IPをブロックリストから削除する（管理者専用）
+   */
+  public function ajaxUnblockIp(): void
+  {
+    if (!current_user_can('manage_options')) {
+      wp_send_json_error('権限がありません', 403);
+    }
+
+    $nonce = sanitize_text_field($_POST['nonce'] ?? '');
+    if (!wp_verify_nonce($nonce, 'allmanage_unblock_ip')) {
+      wp_send_json_error('nonceが無効です', 403);
+    }
+
+    $ip = sanitize_text_field($_POST['ip'] ?? '');
+    if (!$ip) {
+      wp_send_json_error('IPアドレスが無効です', 400);
+    }
+
+    $blocked = get_option('allmanage_blocked_ips', []);
+    if (!is_array($blocked)) {
+      $blocked = [];
+    }
+
+    $blocked = array_values(array_filter($blocked, fn($b) => $b !== $ip));
+    update_option('allmanage_blocked_ips', $blocked, false);
+
+    wp_send_json_success(['ip' => $ip, 'blocked' => $blocked]);
   }
 }

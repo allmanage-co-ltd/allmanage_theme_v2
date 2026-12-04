@@ -24,8 +24,14 @@ $access_log_dir = $root . Config::get('logger.access.dir', '/storage/logs/access
 $log_dir        = $root . Config::get('logger.activity.dir', '/storage/logs/activity/');
 
 $tab = sanitize_text_field($_GET['tab'] ?? 'access');
-if (!in_array($tab, ['activity', 'access'], true)) {
+if (!in_array($tab, ['activity', 'access', 'suspicious'], true)) {
   $tab = 'access';
+}
+
+// IPブロックリストを取得する（suspicious タブ・ブロックボタン表示に使用）
+$blocked_ips = get_option('allmanage_blocked_ips', []);
+if (!is_array($blocked_ips)) {
+  $blocked_ips = [];
 }
 
 $to_jst = static function (string $dt): string {
@@ -238,6 +244,13 @@ $option_labels = [
         href="<?= esc_url(admin_url('admin.php?page=log-viewer&tab=activity')) ?>">
         アクティビティ
       </a>
+      <a class="lv-tab <?= $tab === 'suspicious' ? '-active' : '' ?> lv-tab--alert"
+        href="<?= esc_url(admin_url('admin.php?page=log-viewer&tab=suspicious')) ?>">
+        不審アクセス
+        <?php if (!empty($suspicious_entries)) : ?>
+          <span class="lv-tab-badge"><?= count($suspicious_entries) ?></span>
+        <?php endif; ?>
+      </a>
     </div>
 
     <?php if ($tab === 'access') : ?>
@@ -406,83 +419,21 @@ $option_labels = [
             </div>
 
             <?php if (!empty($suspicious_entries)) :
-              // レベル別に集計
               $sus_high   = array_filter($suspicious_entries, fn($s) => $s['level'] === 'high');
               $sus_medium = array_filter($suspicious_entries, fn($s) => $s['level'] === 'medium');
-              // ラベルごとにIPとカウントをまとめる
-              $sus_summary = [];
-              foreach ($suspicious_entries as $s) {
-                $key = $s['label'];
-                if (!isset($sus_summary[$key])) {
-                  $sus_summary[$key] = ['level' => $s['level'], 'ips' => [], 'count' => 0, 'entries' => []];
-                }
-                $sus_summary[$key]['count']++;
-                if ($s['ip']) $sus_summary[$key]['ips'][$s['ip']] = true;
-                $sus_summary[$key]['entries'][] = $s;
-              }
             ?>
-              <div class="lv-alert-banner">
-                <div class="lv-alert-header">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                    <path d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-                  </svg>
-                  <strong>不審なアクセスを検出</strong>
-                  <span class="lv-alert-counts">
-                    <?php if ($sus_high) : ?>
-                      <span class="lv-alert-chip -high"><?= count($sus_high) ?> 件 高リスク</span>
-                    <?php endif; ?>
-                    <?php if ($sus_medium) : ?>
-                      <span class="lv-alert-chip -medium"><?= count($sus_medium) ?> 件 中リスク</span>
-                    <?php endif; ?>
-                  </span>
-                </div>
-                <ul class="lv-alert-list">
-                  <?php foreach ($sus_summary as $label => $info) :
-                    $detail_id = 'sus-detail-' . md5($label);
-                  ?>
-                    <li class="lv-alert-item -<?= esc_attr($info['level']) ?>">
-                      <div class="lv-alert-row" data-sus-target="<?= esc_attr($detail_id) ?>" role="button" tabindex="0" aria-expanded="false">
-                        <span class="lv-alert-label"><?= esc_html($label) ?></span>
-                        <span class="lv-alert-meta">
-                          <?= (int) $info['count'] ?> 件
-                          <?php if ($info['ips']) : ?>
-                            &nbsp;· IP: <?= esc_html(implode(', ', array_slice(array_keys($info['ips']), 0, 3))) ?>
-                            <?php if (count($info['ips']) > 3) : ?> 他<?= count($info['ips']) - 3 ?>件<?php endif; ?>
-                            <?php endif; ?>
-                        </span>
-                        <svg class="lv-alert-toggle-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                          <path d="M6 9l6 6 6-6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
-                        </svg>
-                      </div>
-                      <div class="lv-alert-detail" id="<?= esc_attr($detail_id) ?>" hidden>
-                        <table class="lv-alert-table">
-                          <thead>
-                            <tr>
-                              <th>日時 (JST)</th>
-                              <th>URI</th>
-                              <th>Status</th>
-                              <th>IP</th>
-                              <th>UA</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            <?php foreach ($info['entries'] as $se) :
-                              $se_dt = $to_jst($se['datetime']);
-                            ?>
-                              <tr>
-                                <td><?= esc_html($se_dt) ?></td>
-                                <td><code><?= esc_html($se['uri']) ?></code></td>
-                                <td><?= esc_html((string)$se['status']) ?></td>
-                                <td><?= esc_html($se['ip']) ?></td>
-                                <td class="lv-alert-ua"><?= esc_html($se['ua']) ?></td>
-                              </tr>
-                            <?php endforeach; ?>
-                          </tbody>
-                        </table>
-                      </div>
-                    </li>
-                  <?php endforeach; ?>
-                </ul>
+              <div class="lv-alert-mini">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                <span>不審なアクセスを検出：</span>
+                <?php if ($sus_high) : ?>
+                  <span class="lv-alert-chip -high"><?= count($sus_high) ?> 件 高リスク</span>
+                <?php endif; ?>
+                <?php if ($sus_medium) : ?>
+                  <span class="lv-alert-chip -medium"><?= count($sus_medium) ?> 件 中リスク</span>
+                <?php endif; ?>
+                <a href="<?= esc_url(admin_url('admin.php?page=log-viewer&tab=suspicious')) ?>" class="lv-alert-mini-link">詳細を確認 →</a>
               </div>
             <?php endif; ?>
 
@@ -626,7 +577,7 @@ $option_labels = [
 
       <?php endif; ?>
 
-    <?php else : /* アクティビティタブ */ ?>
+    <?php elseif ($tab === 'activity') : /* アクティビティタブ */ ?>
 
       <?php if (empty($available_dates)) : ?>
 
@@ -956,6 +907,355 @@ $option_labels = [
               <?php endif; ?>
             <?php endif; /* entries not empty */ ?>
           </div>
+
+        </div><!-- /.lv-layout -->
+
+      <?php endif; ?>
+
+    <?php elseif ($tab === 'suspicious') : ?>
+
+      <?php
+      $sus_high_list   = array_values(array_filter($suspicious_entries, fn($s) => $s['level'] === 'high'));
+      $sus_medium_list = array_values(array_filter($suspicious_entries, fn($s) => $s['level'] === 'medium'));
+
+      // IPごとに集計する
+      $ip_sus_counts = [];
+      foreach ($suspicious_entries as $s) {
+        $ip = $s['ip'] ?: '不明';
+        if (!isset($ip_sus_counts[$ip])) {
+          $ip_sus_counts[$ip] = ['total' => 0, 'high' => 0, 'medium' => 0];
+        }
+        $ip_sus_counts[$ip]['total']++;
+        $ip_sus_counts[$ip][$s['level']]++;
+      }
+      arsort($ip_sus_counts);
+
+      // 検出種別ごとに集計する
+      $sus_by_label = [];
+      foreach ($suspicious_entries as $s) {
+        $key = $s['label'];
+        if (!isset($sus_by_label[$key])) {
+          $sus_by_label[$key] = ['level' => $s['level'], 'count' => 0];
+        }
+        $sus_by_label[$key]['count']++;
+      }
+      uasort($sus_by_label, fn($a, $b) => $b['count'] <=> $a['count']);
+
+      // 高リスク10件以上かつ未ブロックのIPを自動ブロック候補とする
+      $auto_block_candidates = array_filter(
+        $ip_sus_counts,
+        fn($d, $ip) => $d['high'] >= 10 && $ip !== '不明' && !in_array($ip, $blocked_ips, true),
+        ARRAY_FILTER_USE_BOTH
+      );
+
+      // 自動ブロックはWP-Cronで処理済みのため、ここでは表示用候補のみ保持する
+      $newly_blocked = [];
+
+      // ページネーション
+      $sus_all_sorted  = $suspicious_entries;
+      usort($sus_all_sorted, fn($a, $b) => strcmp($b['datetime'], $a['datetime']));
+      $sus_per_page    = 50;
+      $sus_page        = max(1, absint($_GET['sus_paged'] ?? 1));
+      $sus_total       = count($sus_all_sorted);
+      $sus_total_pages = (int) ceil($sus_total / $sus_per_page);
+      $sus_entries     = array_slice($sus_all_sorted, ($sus_page - 1) * $sus_per_page, $sus_per_page);
+      ?>
+
+      <?php if (empty($suspicious_entries)) : ?>
+        <div class="lv-empty-state">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none">
+            <circle cx="12" cy="12" r="9" stroke="#d4d4d8" stroke-width="1.5" />
+            <path d="M9 12l2 2 4-4" stroke="#86efac" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <p>不審なアクセスは検出されていません</p>
+        </div>
+      <?php else : ?>
+
+        <?php if (!empty($newly_blocked)) : ?>
+        <div class="lv-notice lv-notice--success">
+          ✅ <?= count($newly_blocked) ?> 件のIPを自動ブロックしました：
+          <?php foreach ($newly_blocked as $nb_ip) : ?>
+            <code><?= esc_html($nb_ip) ?></code>
+          <?php endforeach; ?>
+        </div>
+        <?php endif; ?>
+
+        <!-- サマリーカード -->
+        <div class="lv-sus-summary-row">
+          <div class="lv-sus-stat -high">
+            <span class="lv-sus-stat__num"><?= count($sus_high_list) ?></span>
+            <span class="lv-sus-stat__label">高リスク</span>
+          </div>
+          <div class="lv-sus-stat -medium">
+            <span class="lv-sus-stat__num"><?= count($sus_medium_list) ?></span>
+            <span class="lv-sus-stat__label">中リスク</span>
+          </div>
+          <div class="lv-sus-stat">
+            <span class="lv-sus-stat__num"><?= count($ip_sus_counts) ?></span>
+            <span class="lv-sus-stat__label">ユニークIP</span>
+          </div>
+          <div class="lv-sus-stat">
+            <span class="lv-sus-stat__num"><?= count($sus_by_label) ?></span>
+            <span class="lv-sus-stat__label">検出種別</span>
+          </div>
+        </div>
+
+        <?php if (!empty($auto_block_candidates)) : ?>
+        <div class="lv-autoblock-banner">
+          <div class="lv-autoblock-banner__header">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+            <strong>自動ブロック候補 <?= count($auto_block_candidates) ?> 件</strong>
+            <span class="lv-autoblock-banner__note">高リスク10件以上 / 未ブロック / IP特定済み</span>
+          </div>
+          <table class="lv-autoblock-table">
+            <thead>
+              <tr>
+                <th>IPアドレス</th>
+                <th>高リスク</th>
+                <th>中リスク</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              <?php foreach ($auto_block_candidates as $ab_ip => $ab_data) : ?>
+              <tr>
+                <td><code class="lv-autoblock-ip"><?= esc_html($ab_ip) ?></code></td>
+                <td class="lv-autoblock-cnt -high"><?= $ab_data['high'] ?> 件</td>
+                <td class="lv-autoblock-cnt -medium"><?= $ab_data['medium'] > 0 ? $ab_data['medium'] . ' 件' : '—' ?></td>
+                <td>
+                  <button class="lv-btn lv-btn--sm lv-btn--block"
+                    data-ip="<?= esc_attr($ab_ip) ?>"
+                    data-nonce="<?= esc_attr(wp_create_nonce('allmanage_block_ip')) ?>">
+                    🚫 ブロック
+                  </button>
+                </td>
+              </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+        <?php endif; ?>
+
+        <div class="lv-layout">
+
+          <div class="lv-layout__side">
+
+            <!-- IP別ランキング -->
+            <div class="lv-panel">
+              <div class="lv-panel__head">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="1.5" />
+                  <path d="M12 8v4l3 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                </svg>
+                IP 別ヒット数
+              </div>
+              <?php
+                $ip_list_all   = array_keys($ip_sus_counts);
+                $ip_list_top   = array_slice($ip_list_all, 0, 10);
+                $ip_list_rest  = array_slice($ip_list_all, 10);
+              ?>
+              <ul class="lv-ip-list">
+                <?php foreach ($ip_list_top as $ip_addr) :
+                  $ip_data   = $ip_sus_counts[$ip_addr];
+                  $is_blocked = in_array($ip_addr, $blocked_ips, true);
+                ?>
+                  <li class="lv-ip-item<?= $is_blocked ? ' -blocked' : '' ?>">
+                    <div class="lv-ip-bar-wrap">
+                      <span class="lv-ip-addr"><?= esc_html($ip_addr) ?></span>
+                      <span class="lv-ip-cnt-chips">
+                        <?php if ($ip_data['high'] > 0) : ?>
+                          <span class="lv-ip-cnt-chip -high"><?= $ip_data['high'] ?>H</span>
+                        <?php endif; ?>
+                        <?php if ($ip_data['medium'] > 0) : ?>
+                          <span class="lv-ip-cnt-chip -medium"><?= $ip_data['medium'] ?>M</span>
+                        <?php endif; ?>
+                      </span>
+                    </div>
+                    <?php if ($ip_addr !== '不明') : ?>
+                      <div class="lv-ip-actions">
+                        <?php if ($is_blocked) : ?>
+                          <button class="lv-btn lv-btn--sm lv-btn--unblock" data-ip="<?= esc_attr($ip_addr) ?>" data-nonce="<?= esc_attr(wp_create_nonce('allmanage_unblock_ip')) ?>">✅ 解除</button>
+                        <?php else : ?>
+                          <button class="lv-btn lv-btn--sm lv-btn--block" data-ip="<?= esc_attr($ip_addr) ?>" data-nonce="<?= esc_attr(wp_create_nonce('allmanage_block_ip')) ?>">🚫 ブロック</button>
+                        <?php endif; ?>
+                      </div>
+                    <?php endif; ?>
+                  </li>
+                <?php endforeach; ?>
+                <?php if (!empty($ip_list_rest)) : ?>
+                  <li class="lv-ip-more" id="lv-ip-more-wrap" style="display:none;">
+                    <?php foreach ($ip_list_rest as $ip_addr) :
+                      $ip_data   = $ip_sus_counts[$ip_addr];
+                      $is_blocked = in_array($ip_addr, $blocked_ips, true);
+                    ?>
+                      <div class="lv-ip-item<?= $is_blocked ? ' -blocked' : '' ?>">
+                        <div class="lv-ip-bar-wrap">
+                          <span class="lv-ip-addr"><?= esc_html($ip_addr) ?></span>
+                          <span class="lv-ip-cnt-chips">
+                            <?php if ($ip_data['high'] > 0) : ?>
+                              <span class="lv-ip-cnt-chip -high"><?= $ip_data['high'] ?>H</span>
+                            <?php endif; ?>
+                            <?php if ($ip_data['medium'] > 0) : ?>
+                              <span class="lv-ip-cnt-chip -medium"><?= $ip_data['medium'] ?>M</span>
+                            <?php endif; ?>
+                          </span>
+                        </div>
+                        <?php if ($ip_addr !== '不明') : ?>
+                          <div class="lv-ip-actions">
+                            <?php if ($is_blocked) : ?>
+                              <button class="lv-btn lv-btn--sm lv-btn--unblock" data-ip="<?= esc_attr($ip_addr) ?>" data-nonce="<?= esc_attr(wp_create_nonce('allmanage_unblock_ip')) ?>">✅ 解除</button>
+                            <?php else : ?>
+                              <button class="lv-btn lv-btn--sm lv-btn--block" data-ip="<?= esc_attr($ip_addr) ?>" data-nonce="<?= esc_attr(wp_create_nonce('allmanage_block_ip')) ?>">🚫 ブロック</button>
+                            <?php endif; ?>
+                          </div>
+                        <?php endif; ?>
+                      </div>
+                    <?php endforeach; ?>
+                  </li>
+                  <li>
+                    <button class="lv-ip-toggle" id="lv-ip-toggle-btn" onclick="(function(btn){var w=document.getElementById('lv-ip-more-wrap');var open=w.style.display!=='none';w.style.display=open?'none':'block';btn.textContent=open?'▼ 他<?= count($ip_list_rest) ?>件を表示':'▲ 折りたたむ';})(this)">
+                      ▼ 他<?= count($ip_list_rest) ?> 件を表示
+                    </button>
+                  </li>
+                <?php endif; ?>
+              </ul>
+            </div>
+
+            <!-- 検出種別 -->
+            <div class="lv-panel">
+              <div class="lv-panel__head">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+                検出種別
+              </div>
+              <ul class="lv-label-list">
+                <?php foreach ($sus_by_label as $label => $linfo) : ?>
+                  <li class="lv-label-item -<?= esc_attr($linfo['level']) ?>">
+                    <span class="lv-label-name"><?= esc_html($label) ?></span>
+                    <span class="lv-label-cnt"><?= $linfo['count'] ?> 件</span>
+                  </li>
+                <?php endforeach; ?>
+              </ul>
+            </div>
+
+            <!-- ブロック済みIPリスト -->
+            <?php if (!empty($blocked_ips)) : ?>
+              <div class="lv-panel">
+                <div class="lv-panel__head">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <circle cx="12" cy="12" r="10" stroke="currentColor" stroke-width="1.5" />
+                    <path d="M4.93 4.93l14.14 14.14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                  </svg>
+                  ブロック中のIP
+                </div>
+                <ul class="lv-blocked-list">
+                  <?php foreach ($blocked_ips as $bip) : ?>
+                    <li class="lv-blocked-item">
+                      <span class="lv-ip-addr"><?= esc_html($bip) ?></span>
+                      <button class="lv-btn lv-btn--sm lv-btn--unblock" data-ip="<?= esc_attr($bip) ?>" data-nonce="<?= esc_attr(wp_create_nonce('allmanage_unblock_ip')) ?>">✅ 解除</button>
+                    </li>
+                  <?php endforeach; ?>
+                </ul>
+              </div>
+            <?php endif; ?>
+
+          </div><!-- /.lv-layout__side -->
+
+          <div class="lv-layout__main">
+
+            <div class="lv-top-bar">
+              <div class="lv-top-period">
+                <span class="lv-muted">期間：</span>
+                <strong><?= esc_html($access_date_from) ?> 〜 <?= esc_html($access_date_to) ?></strong>
+              </div>
+              <div class="lv-top-right">
+                <span class="lv-top-count"><strong><?= number_format($sus_total) ?></strong> 件</span>
+              </div>
+            </div>
+
+            <div class="lv-card">
+              <table class="lv-table">
+                <thead>
+                  <tr>
+                    <th>日時 (JST)</th>
+                    <th>リスク</th>
+                    <th>検出種別</th>
+                    <th>URI</th>
+                    <th>IP</th>
+                    <th>UA</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <?php foreach ($sus_entries as $idx => $entry) :
+                    $row_id  = 'sus-row-' . $idx;
+                    $sus_dt  = $to_jst($entry['datetime']);
+                    $is_blocked_row = in_array($entry['ip'], $blocked_ips, true);
+                  ?>
+                    <tr class="lv-row-main<?= $is_blocked_row ? ' -blocked-row' : '' ?>" data-target="<?= $row_id ?>" role="button" tabindex="0">
+                      <td class="lv-mono lv-muted"><?= esc_html($sus_dt) ?></td>
+                      <td><span class="lv-badge-<?= esc_attr($entry['level']) ?>"><?= $entry['level'] === 'high' ? '高' : '中' ?></span></td>
+                      <td><?= esc_html($entry['label']) ?></td>
+                      <td class="lv-mono lv-uri-cell"><span class="lv-uri-text"><?= esc_html($entry['uri']) ?></span></td>
+                      <td class="lv-mono"><?= esc_html($entry['ip'] ?: '—') ?></td>
+                      <td class="lv-mono lv-muted lv-ua-cell"><?= esc_html($entry['ua']) ?></td>
+                    </tr>
+                    <tr id="<?= $row_id ?>" class="lv-row-detail" hidden>
+                      <td colspan="6">
+                        <div class="lv-detail-grid">
+                          <div class="lv-detail-item">
+                            <span class="lv-detail-key">日時 (UTC)</span>
+                            <code class="lv-code"><?= esc_html($entry['datetime']) ?></code>
+                          </div>
+                          <div class="lv-detail-item">
+                            <span class="lv-detail-key">IP</span>
+                            <code class="lv-code"><?= esc_html($entry['ip'] ?: '—') ?></code>
+                          </div>
+                          <div class="lv-detail-item">
+                            <span class="lv-detail-key">Status</span>
+                            <code class="lv-code"><?= esc_html((string) $entry['status']) ?></code>
+                          </div>
+                          <div class="lv-detail-item lv-detail-item--full">
+                            <span class="lv-detail-key">URI</span>
+                            <code class="lv-code"><?= esc_html($entry['uri']) ?></code>
+                          </div>
+                          <div class="lv-detail-item lv-detail-item--full">
+                            <span class="lv-detail-key">User-Agent</span>
+                            <span class="lv-mono lv-muted"><?= esc_html($entry['ua']) ?></span>
+                          </div>
+                          <?php if ($entry['ip'] && $entry['ip'] !== '不明') :
+                            $is_blocked_detail = in_array($entry['ip'], $blocked_ips, true);
+                          ?>
+                            <div class="lv-detail-item">
+                              <span class="lv-detail-key">IPブロック</span>
+                              <?php if ($is_blocked_detail) : ?>
+                                <button class="lv-btn lv-btn--sm lv-btn--unblock" data-ip="<?= esc_attr($entry['ip']) ?>" data-nonce="<?= esc_attr(wp_create_nonce('allmanage_unblock_ip')) ?>">✅ 解除</button>
+                              <?php else : ?>
+                                <button class="lv-btn lv-btn--sm lv-btn--block" data-ip="<?= esc_attr($entry['ip']) ?>" data-nonce="<?= esc_attr(wp_create_nonce('allmanage_block_ip')) ?>">🚫 ブロック</button>
+                              <?php endif; ?>
+                            </div>
+                          <?php endif; ?>
+                        </div>
+                      </td>
+                    </tr>
+                  <?php endforeach; ?>
+                </tbody>
+              </table>
+            </div>
+
+            <?php if ($sus_total_pages > 1) : ?>
+              <div class="lv-pagination">
+                <?php for ($p = 1; $p <= $sus_total_pages; $p++) : ?>
+                  <?php if ($p === $sus_page) : ?>
+                    <span class="lv-page-item -current"><?= $p ?></span>
+                  <?php else : ?>
+                    <a class="lv-page-item" href="<?= esc_url(add_query_arg(['tab' => 'suspicious', 'sus_paged' => $p], admin_url('admin.php?page=log-viewer'))) ?>"><?= $p ?></a>
+                  <?php endif; ?>
+                <?php endfor; ?>
+              </div>
+            <?php endif; ?>
+
+          </div><!-- /.lv-layout__main -->
 
         </div><!-- /.lv-layout -->
 
@@ -1817,9 +2117,9 @@ $option_labels = [
   .lv-ip-item {
     position: relative;
     display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 16px;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 12px;
     overflow: hidden;
   }
 
@@ -1856,6 +2156,401 @@ $option_labels = [
     color: #2271b1;
     font-variant-numeric: tabular-nums;
     flex-shrink: 0;
+  }
+
+  /* ── タブバッジ（不審アクセス件数） ── */
+  .lv-tab-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 4px;
+    margin-left: 6px;
+    border-radius: 9px;
+    background: #ef4444;
+    color: #fff;
+    font-size: .6875rem;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  /* ── アクセスタブのミニ通知バー ── */
+  .lv-alert-mini {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    margin-bottom: 12px;
+    background: #fef9c3;
+    border: 1px solid #fde047;
+    border-radius: 6px;
+    font-size: .8125rem;
+    color: #713f12;
+  }
+
+  .lv-alert-mini svg {
+    flex-shrink: 0;
+    color: #ca8a04;
+  }
+
+  .lv-alert-mini-link {
+    margin-left: auto;
+    color: #2271b1;
+    text-decoration: none;
+    font-weight: 500;
+  }
+
+  .lv-alert-mini-link:hover {
+    text-decoration: underline;
+  }
+
+  /* ── suspicious タブ: サマリーカード ── */
+  .lv-sus-summary-row {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+  }
+
+  .lv-sus-stat {
+    flex: 1;
+    min-width: 100px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 14px 16px;
+    background: #fff;
+    border: 1px solid #e4e4e7;
+    border-radius: 8px;
+    gap: 4px;
+  }
+
+  .lv-sus-stat.-high {
+    border-color: #fca5a5;
+    background: #fff5f5;
+  }
+
+  .lv-sus-stat.-medium {
+    border-color: #fcd34d;
+    background: #fffbeb;
+  }
+
+  .lv-sus-stat__num {
+    font-size: 1.75rem;
+    font-weight: 700;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .lv-sus-stat.-high .lv-sus-stat__num {
+    color: #dc2626;
+  }
+
+  .lv-sus-stat.-medium .lv-sus-stat__num {
+    color: #d97706;
+  }
+
+  .lv-sus-stat__label {
+    font-size: .75rem;
+    color: #71717a;
+  }
+
+  /* ── IP リスト強化 ── */
+  .lv-ip-bar-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .lv-ip-cnt-chips {
+    display: flex;
+    gap: 2px;
+  }
+
+  .lv-ip-cnt-chip {
+    display: inline-block;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: .6875rem;
+    font-weight: 700;
+  }
+
+  .lv-ip-cnt-chip.-high {
+    background: #fee2e2;
+    color: #b91c1c;
+  }
+
+  .lv-ip-cnt-chip.-medium {
+    background: #fef9c3;
+    color: #92400e;
+  }
+
+  .lv-ip-actions {
+    margin-top: 4px;
+  }
+
+  .lv-ip-item.-blocked {
+    opacity: .65;
+    background: #f4f4f5;
+  }
+
+  /* ── ブロック/解除ボタン ── */
+  .lv-btn--block {
+    background: #dc2626;
+    color: #fff;
+    border: 1px solid #b91c1c;
+    font-weight: 700;
+  }
+
+  .lv-btn--block:hover {
+    background: #b91c1c;
+    border-color: #991b1b;
+  }
+
+  .lv-btn--block:disabled {
+    opacity: .6;
+    cursor: not-allowed;
+  }
+
+  .lv-btn--unblock {
+    background: #fff;
+    color: #3f3f46;
+    border: 1px solid #d4d4d8;
+  }
+
+  .lv-btn--unblock:hover {
+    background: #f4f4f5;
+  }
+
+  .lv-btn--unblock:disabled {
+    opacity: .6;
+    cursor: not-allowed;
+  }
+
+  /* ── 検出種別リスト ── */
+  .lv-label-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .lv-label-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 12px;
+    border-bottom: 1px solid #f4f4f5;
+    font-size: .8125rem;
+    gap: 8px;
+  }
+
+  .lv-label-item:last-child {
+    border-bottom: none;
+  }
+
+  .lv-label-item.-high {
+    border-left: 3px solid #ef4444;
+  }
+
+  .lv-label-item.-medium {
+    border-left: 3px solid #f59e0b;
+  }
+
+  .lv-label-name {
+    flex: 1;
+  }
+
+  .lv-label-cnt {
+    font-weight: 600;
+    color: #52525b;
+    font-size: .75rem;
+  }
+
+  /* ── ブロック済みIPリスト ── */
+  .lv-blocked-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .lv-blocked-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 12px;
+    border-bottom: 1px solid #f4f4f5;
+    font-size: .8125rem;
+    gap: 8px;
+  }
+
+  .lv-blocked-item:last-child {
+    border-bottom: none;
+  }
+
+  /* ── 通知バナー ── */
+  .lv-notice {
+    padding: 10px 14px;
+    border-radius: 6px;
+    font-size: .8125rem;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .lv-notice--success {
+    background: #f0fdf4;
+    border: 1px solid #86efac;
+    color: #15803d;
+  }
+
+  .lv-notice code {
+    background: #dcfce7;
+    padding: 1px 6px;
+    border-radius: 3px;
+    font-family: monospace;
+    font-size: .8125rem;
+  }
+
+  /* ── 自動ブロック候補バナー ── */
+  .lv-autoblock-banner {
+    margin-bottom: 16px;
+    padding: 12px 16px;
+    background: #fff7ed;
+    border: 1px solid #fed7aa;
+    border-radius: 6px;
+  }
+
+  .lv-autoblock-banner__header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+    color: #c2410c;
+  }
+
+  .lv-autoblock-banner__note {
+    margin-left: auto;
+    font-size: .6875rem;
+    color: #9a3412;
+    opacity: .75;
+  }
+
+  .lv-autoblock-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: .8125rem;
+  }
+
+  .lv-autoblock-table th {
+    padding: 6px 10px;
+    text-align: left;
+    font-weight: 600;
+    color: #6b7280;
+    background: #fff7ed;
+    border-bottom: 1px solid #fed7aa;
+    white-space: nowrap;
+  }
+
+  .lv-autoblock-table td {
+    padding: 7px 10px;
+    border-bottom: 1px solid #fef3c7;
+    vertical-align: middle;
+  }
+
+  .lv-autoblock-table tr:last-child td {
+    border-bottom: none;
+  }
+
+  .lv-autoblock-ip {
+    font-size: .8125rem;
+    font-weight: 700;
+    color: #1e293b;
+    font-family: monospace;
+    background: none;
+    padding: 0;
+  }
+
+  .lv-autoblock-cnt {
+    white-space: nowrap;
+    font-weight: 600;
+  }
+
+  .lv-autoblock-cnt.-high  { color: #b91c1c; }
+  .lv-autoblock-cnt.-medium { color: #92400e; }
+
+  /* IP折りたたみ */
+  .lv-ip-more {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+
+  .lv-ip-toggle {
+    display: block;
+    width: 100%;
+    padding: 6px;
+    margin-top: 4px;
+    background: none;
+    border: none;
+    color: #6b7280;
+    font-size: .75rem;
+    cursor: pointer;
+    text-align: center;
+  }
+
+  .lv-ip-toggle:hover {
+    color: #374151;
+    background: #f9fafb;
+    border-radius: 4px;
+  }
+
+  /* ── リスクバッジ ── */
+  .lv-badge-high {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: #fee2e2;
+    color: #b91c1c;
+    font-size: .6875rem;
+    font-weight: 700;
+  }
+
+  .lv-badge-medium {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: #fef9c3;
+    color: #92400e;
+    font-size: .6875rem;
+    font-weight: 700;
+  }
+
+  .lv-blocked-row td {
+    opacity: .55;
+  }
+
+  /* ── Toast通知 ── */
+  #lv-toast {
+    position: fixed;
+    bottom: 24px;
+    right: 24px;
+    padding: 10px 18px;
+    border-radius: 6px;
+    background: #18181b;
+    color: #fff;
+    font-size: .875rem;
+    z-index: 9999;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .2s;
+  }
+
+  #lv-toast.visible {
+    opacity: 1;
   }
 </style>
 
@@ -1921,4 +2616,63 @@ $option_labels = [
       sel.form.submit();
     }
   }
+
+  // IPブロック/解除 Ajax処理
+  (function() {
+    var toast = document.createElement('div');
+    toast.id = 'lv-toast';
+    document.body.appendChild(toast);
+
+    function showToast(msg, isError) {
+      toast.textContent = msg;
+      toast.style.background = isError ? '#dc2626' : '#18181b';
+      toast.classList.add('visible');
+      setTimeout(function() {
+        toast.classList.remove('visible');
+      }, 3000);
+    }
+
+    document.addEventListener('click', function(e) {
+      var btn = e.target.closest('.lv-btn--block, .lv-btn--unblock');
+      if (!btn) return;
+
+      var ip = btn.dataset.ip;
+      var nonce = btn.dataset.nonce;
+      var isBlock = btn.classList.contains('lv-btn--block');
+      var action = isBlock ? 'allmanage_block_ip' : 'allmanage_unblock_ip';
+
+      btn.disabled = true;
+      btn.textContent = '処理中…';
+
+      var fd = new FormData();
+      fd.append('action', action);
+      fd.append('ip', ip);
+      fd.append('nonce', nonce);
+
+      fetch(ajaxurl, {
+          method: 'POST',
+          body: fd
+        })
+        .then(function(r) {
+          return r.json();
+        })
+        .then(function(data) {
+          if (data.success) {
+            showToast(isBlock ? ip + ' をブロックしました' : ip + ' のブロックを解除しました');
+            setTimeout(function() {
+              location.reload();
+            }, 800);
+          } else {
+            showToast(data.data || 'エラーが発生しました', true);
+            btn.disabled = false;
+            btn.textContent = isBlock ? 'このIPをブロック' : 'ブロック解除';
+          }
+        })
+        .catch(function() {
+          showToast('通信エラーが発生しました', true);
+          btn.disabled = false;
+          btn.textContent = isBlock ? 'このIPをブロック' : 'ブロック解除';
+        });
+    });
+  }());
 </script>

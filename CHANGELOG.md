@@ -2,9 +2,12 @@
 
 ---
 
-## [Unreleased] - 2026-12-03
+## [Unreleased] - 2026-12-04
 
 ### Added
+- `views/app/admin/log-viewer.php`: 「不審アクセス」タブを追加。サマリーカード（高/中リスク件数・ユニークIP数・検出種別数）、IP別ヒット数ランキング（高/中リスク内訳付き）、検出種別リスト、ブロック済みIPリスト、全エントリテーブルを表示
+- `views/app/admin/log-viewer.php`: アクセスタブの不審アクセス通知をミニバナー（件数チップ＋詳細リンク）に縮小し、詳細は不審アクセスタブに集約
+- `app/Hooks/SetupSecurity.php`: IPブロック機能を追加。`init` フック優先度1でブロック済みIPからのアクセスを403で早期遮断。管理者専用Ajax（`allmanage_block_ip` / `allmanage_unblock_ip`）でブロックリストを wp_options に保存・更新する
 - `app/Hooks/ActivityLogger.php`: WP管理画面アクティビティログ記録クラスを新規作成。投稿・ページ編集（コンテンツdiff付き）・メディアアップロード/削除・テーマ/プラグインファイル編集・ユーザーログイン/ログアウトを記録する
 - `app/Hooks/LogRotation.php`: ログローテーションクラスを新規作成。各チャンネルの `retention_days` 設定に基づき古いログを自動削除する
 - `app/Services/Logger/Logger.php`: `activity()` ログチャンネルを追加（`/storage/logs/activity/` に日別で出力）
