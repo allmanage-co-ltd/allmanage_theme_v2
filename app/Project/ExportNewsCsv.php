@@ -74,9 +74,9 @@ final class ExportNewsCsv extends ExportCsvAbstract
       CsvColumnEnum::PostDate->value,
       CsvColumnEnum::PostThumbnail->value,
       'news_cat',
-      'acf_is_public',
-      'acf_price',
-      'acf_check',
+      // 'acf_is_public',
+      // 'acf_price',
+      // 'acf_check',
     ];
   }
 
@@ -104,9 +104,9 @@ final class ExportNewsCsv extends ExportCsvAbstract
         get_the_date('Y-m-d H:i:s', $post),
         get_the_post_thumbnail_url($post->ID),
         $this->getTermSlugs($post->ID, 'news_cat'),
-        get_post_meta($post->ID, 'acf_is_public', true),
-        get_post_meta($post->ID, 'acf_price', true),
-        get_post_meta($post->ID, 'acf_check', true),
+        // get_post_meta($post->ID, 'acf_is_public', true),
+        // get_post_meta($post->ID, 'acf_price', true),
+        // get_post_meta($post->ID, 'acf_check', true),
       ];
     }
   }

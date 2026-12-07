@@ -2,6 +2,27 @@
 
 ---
 
+## [Unreleased] - 2026-12-07
+
+### Fixed
+- `app/Services/Csv/Actions/ImportPostSaveAction.php`: `post_date` のみ渡して `post_date_gmt` がない場合に `wp_insert_post` が整合性チェックで `draft` に落とす問題を修正。`post_date_gmt` を `get_gmt_from_date()` で自動補完するようにした
+- `app/Services/Csv/Actions/ImportRunAction.php`: CSVインポート時に `post_status` が無視されて全投稿が `draft` になる問題を修正。`SavePostTaxonomyRequired` フックがタクソノミー未設定を検知して `draft` に落とすため、全アクション完了後に `post_status` を `wp_update_post` で再適用するようにした
+- `app/Services/Csv/CsvReader.php`: ExcelでCSV保存した際のShift-JIS・UTF-8 BOM付きファイルをインポートできない問題を修正。`mb_detect_encoding()` で文字コードを自動検出しUTF-8に変換してからパースするようにした
+
+### Fixed (追記)
+- `views/app/admin/csv-in-exporter.php`: エクスポートGETフォームに `action` 属性がなかったため、サブミット時に `page=` パラメータが消えてCSVダウンロードが空レスポンスになる問題を修正。`action="admin_url('admin.php')"` を明示し、`<input type="hidden" name="page">` でページパラメータを維持するようにした
+- `views/app/admin/csv-in-exporter.php`: dry run fetchのURL生成を `location.pathname` から `exportForm.action` ベースに変更し、`page` パラメータが確実に送られるようにした
+- `app/Services/Csv/ImportCsvAbstract.php`: `X-Requested-With` ヘッダーがnginxや環境で除去される場合に `isAjax()` が false になりストリーミング処理に入れない問題を修正。`$_FILES` が存在する場合もストリーミングパスで処理するようにした
+
+### Added
+- `app/Services/Xml/WxrParser.php`: WordPress WXR形式 XMLをパースして投稿・添付ファイル情報を構造化配列で返すユーティリティクラスを追加
+- `app/Services/Xml/WxrToCsvConverter.php`: WxrParserの出力をCSV行配列に変換するクラスを追加。対象投稿タイプ・カテゴリー形式（name/slug）・attachment行の有無をオプションで指定可能
+- `app/Hooks/ConvertXmlToCsvHook.php`: XMLファイルアップロードを受け取りCSVダウンロードを行うフッククラスを追加。nonce検証・権限チェック・拡張子バリデーション付き。旧ドメイン→新ドメインのURL一括置換オプション・画像メディアインポートオプション付き
+- `app/Hooks/XmlMediaImportHook.php`: WXR→CSV変換時の画像インポートAjaxフック。画像を1枚ずつダウンロードしてWordPressメディアライブラリに登録し、新URLをCSVに反映して置換済みCSVダウンロードトークンを発行する。ロールバック機能（`xml_media_import_rollback`）を追加：インポートしたメディアの添付ID（`attachment_ids`）をdl_tokenトランジェントに保持し、まとめて削除できる。インポート履歴をwp_optionsに最大3件保持し（`xml_media_import_history`）、過去インポート分のメディアを任意のタイミングで削除できる（`xml_media_import_history_delete`）
+- `views/app/admin/csv-in-exporter.php`: 「XMLからCSV変換」セクションを追加。投稿タイプ・カテゴリー形式・添付ファイル有無・出力ファイル名を設定してWXR→CSVダウンロードが可能。旧/新ドメイン入力欄、画像インポートチェックボックス、非同期プログレスバー付き。画像インポート完了後は変換ボタンを非表示にし、ダウンロードボタンをページ遷移まで表示継続、「登録メディアをまとめて削除」ロールバックボタンを追加。メディアインポート履歴テーブルを表示し各インポート分を個別削除できる
+
+---
+
 ## [Unreleased] - 2026-12-04
 
 ### Added

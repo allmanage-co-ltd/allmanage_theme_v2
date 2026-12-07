@@ -2,6 +2,8 @@
 
 use App\Services\Csv\ExportCsvAbstract;
 use App\Services\Csv\ImportCsvAbstract;
+use App\Hooks\ConvertXmlToCsvHook;
+use App\Hooks\XmlMediaImportHook;
 use App\Services\Config;
 
 $exporters = Config::get('cms.option_pages.csv-in-exporter.exporter');
@@ -78,7 +80,8 @@ $importers  = Config::get('cms.option_pages.csv-in-exporter.importer');
         <h2>エクスポート</h2>
 
         <?php if (!empty($exporters)): ?>
-          <form method="get" class="csv-form" id="csv-export-form">
+          <form method="get" class="csv-form" id="csv-export-form" action="<?= esc_url(admin_url('admin.php')) ?>">
+            <input type="hidden" name="page" value="<?= esc_attr(Config::get('cms.option_pages.csv-in-exporter.slug')) ?>">
 
             <div class="csv-field">
               <label>投稿タイプ</label>
@@ -117,7 +120,116 @@ $importers  = Config::get('cms.option_pages.csv-in-exporter.importer');
         <?php endif; ?>
       </section>
 
-    </div>
+    </div><!-- /.csv-tool__grid -->
+
+    <section class="csv-section -xml">
+      <h2>XMLからCSV変換 <span style="font-size:0.75rem;font-weight:400;color:#71717a;">（WordPress WXR形式）</span></h2>
+
+      <form method="post" enctype="multipart/form-data" class="csv-form" id="xml-to-csv-form">
+        <?php \wp_nonce_field(ConvertXmlToCsvHook::nonceAction(), ConvertXmlToCsvHook::nonceName()); ?>
+        <input type="hidden" name="<?= ConvertXmlToCsvHook::convertParam() ?>" value="1">
+
+        <div class="csv-xml-grid">
+
+          <div class="csv-field">
+            <label>XMLファイル</label>
+            <input type="file" name="xml_file" accept=".xml" required>
+          </div>
+
+          <div class="csv-field">
+            <label>対象投稿タイプ</label>
+            <input type="text" name="xml_post_type" placeholder="例: post, news, page" value="post">
+          </div>
+
+          <div class="csv-field">
+            <label>旧ドメイン（置換元）</label>
+            <input type="text" name="xml_old_domain" placeholder="例: https://old.example.com" value="">
+          </div>
+
+          <div class="csv-field">
+            <label>新ドメイン（置換先）</label>
+            <input type="text" name="xml_new_domain" id="xml-new-domain" placeholder="例: <?= esc_attr(site_url()) ?>" value="<?= esc_attr(site_url()) ?>">
+          </div>
+
+          <div class="csv-field">
+            <label>カテゴリー形式</label>
+            <select name="xml_category_format">
+              <option value="slug">スラッグ（例: event）</option>
+              <option value="name">表示名（例: イベント情報）</option>
+            </select>
+          </div>
+
+          <div class="csv-field">
+            <label>出力ファイル名（.csv）</label>
+            <input type="text" name="xml_filename" id="xml-filename" value="wxr_<?= date('YmdHis') ?>">
+          </div>
+
+          <div class="csv-field">
+            <label>
+              <input type="checkbox" name="xml_include_attachments" value="1">
+              添付ファイル行も含める
+            </label>
+          </div>
+
+          <div class="csv-field">
+            <label>
+              <input type="checkbox" name="xml_import_media" value="1" id="xml-import-media" checked>
+              画像をダウンロードしてメディア登録・新URLで置換
+            </label>
+          </div>
+
+        </div>
+
+        <button type="submit" class="csv-button -xml" id="xml-convert-btn">
+          CSVに変換してダウンロード
+        </button>
+      </form>
+
+      <div class="csv-progress" id="xml-media-progress" hidden>
+        <div class="csv-progress__header">
+          <span class="csv-progress__label" id="xml-media-label">画像をインポート中...</span>
+          <span class="csv-progress__count" id="xml-media-count">0 / 0</span>
+        </div>
+        <div class="csv-progress__bar">
+          <div class="csv-progress__fill" id="xml-media-fill"></div>
+        </div>
+        <div class="csv-progress__log" id="xml-media-log"></div>
+      </div>
+
+      <?php
+      $import_history = get_option(XmlMediaImportHook::HISTORY_OPTION_KEY, []);
+      if (!empty($import_history)):
+      ?>
+        <div class="csv-xml-history" id="xml-import-history">
+          <h3>メディアインポート履歴</h3>
+          <table class="csv-xml-history__table">
+            <thead>
+              <tr>
+                <th>ファイル名 / 日時</th>
+                <th>メディア数</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              <?php foreach (array_reverse($import_history) as $entry): ?>
+                <tr data-history-id="<?= esc_attr($entry['id']) ?>">
+                  <td><?= esc_html($entry['label']) ?></td>
+                  <td><?= count($entry['attachment_ids']) ?>件</td>
+                  <td>
+                    <button
+                      type="button"
+                      class="csv-button -small -danger xml-history-delete-btn"
+                      data-id="<?= esc_attr($entry['id']) ?>">削除</button>
+                  </td>
+                </tr>
+              <?php endforeach; ?>
+            </tbody>
+          </table>
+        </div>
+      <?php endif; ?>
+
+    </section>
+
   </div>
 </div>
 
@@ -163,7 +275,7 @@ $importers  = Config::get('cms.option_pages.csv-in-exporter.importer');
       exportBtn.textContent = '処理中...';
 
       const params = new URLSearchParams(new FormData(exportForm));
-      fetch(location.pathname + '?' + params.toString(), {
+      fetch(exportForm.action + '?' + params.toString(), {
           headers: {
             'X-Requested-With': 'XMLHttpRequest'
           }
@@ -298,6 +410,299 @@ $importers  = Config::get('cms.option_pages.csv-in-exporter.importer');
       log.appendChild(el);
       log.scrollTop = log.scrollHeight;
     }
+  })();
+
+  // XML → CSV 変換フォーム
+  (function() {
+    const form = document.getElementById('xml-to-csv-form');
+    const btn = document.getElementById('xml-convert-btn');
+    const progress = document.getElementById('xml-media-progress');
+    const label = document.getElementById('xml-media-label');
+    const count = document.getElementById('xml-media-count');
+    const fill = document.getElementById('xml-media-fill');
+    const logEl = document.getElementById('xml-media-log');
+    const mediaCheck = document.getElementById('xml-import-media');
+
+    if (!form) return;
+
+    const nonce = '<?= \wp_create_nonce(XmlMediaImportHook::nonceAction()) ?>';
+    const ajaxUrl = '<?= \admin_url('admin-ajax.php') ?>';
+
+    // XMLファイル選択時に旧ドメインを自動検出して入力欄に入れる
+    const xmlFileInput = form.querySelector('input[name="xml_file"]');
+    const oldDomainInput = form.querySelector('input[name="xml_old_domain"]');
+
+    xmlFileInput && xmlFileInput.addEventListener('change', function() {
+      const file = this.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        const text = e.target.result;
+
+        // /wp-content より前のURL（スキーム〜パス含む）を出現頻度で判定する
+        // 例: https://nagoya.nikke-tennis.jp/wp/wp-content/... → https://nagoya.nikke-tennis.jp/wp
+        const urlMatches = text.matchAll(/(https?:\/\/[^\s"'<>]+?)(?=\/wp-content)/g);
+        const freq = {};
+        for (const m of urlMatches) {
+          const prefix = m[1];
+          freq[prefix] = (freq[prefix] || 0) + 1;
+        }
+        const sorted = Object.entries(freq).sort((a, b) => b[1] - a[1]);
+        if (sorted.length > 0) {
+          oldDomainInput.value = sorted[0][0];
+        }
+      };
+      // 大きいXMLは先頭50KBだけ読めば十分なのだ
+      reader.readAsText(file.slice(0, 50 * 1024));
+    });
+
+    form.addEventListener('submit', async function(e) {
+      e.preventDefault();
+
+      btn.disabled = true;
+      btn.textContent = '処理中...';
+      progress.hidden = true;
+      logEl.innerHTML = '';
+
+      const formData = new FormData(form);
+
+      try {
+        const resp = await fetch(form.action || location.href, {
+          method: 'POST',
+          body: formData,
+        });
+
+        if (!resp.ok) throw new Error('サーバーエラー: ' + resp.status);
+
+        const contentType = resp.headers.get('Content-Type') || '';
+
+        // 画像インポートなし → そのままCSVダウンロード
+        if (!contentType.includes('application/json')) {
+          const blob = await resp.blob();
+          const disposition = resp.headers.get('Content-Disposition') || '';
+          const match = disposition.match(/filename=([^;]+)/);
+          const filename = match ? match[1] : 'wxr_converted.csv';
+          triggerDownload(blob, filename);
+          btn.disabled = false;
+          btn.textContent = 'CSVに変換してダウンロード';
+          return;
+        }
+
+        // 画像インポートあり → 順番に処理
+        const json = await resp.json();
+        if (!json.mode || json.mode !== 'media_import') throw new Error('予期しないレスポンス');
+
+        const {
+          token,
+          image_urls,
+          filename
+        } = json;
+        const total = image_urls.length;
+
+        progress.hidden = false;
+        label.textContent = '画像をインポート中...';
+        count.textContent = '0 / ' + total;
+        fill.style.width = '0%';
+
+        let done = 0;
+        const urlMap = {};
+
+        for (const url of image_urls) {
+          try {
+            const fd = new FormData();
+            fd.append('action', '<?= XmlMediaImportHook::ACTION_IMPORT ?>');
+            fd.append('nonce', nonce);
+            fd.append('token', token);
+            fd.append('url', url);
+
+            const r = await fetch(ajaxUrl, {
+              method: 'POST',
+              body: fd
+            });
+            const data = await r.json();
+
+            if (data.success) {
+              urlMap[url] = data.data.new_url;
+              appendXmlLog('ok', (data.data.skipped ? '[スキップ] ' : '[完了] ') + url.split('/').pop());
+            } else {
+              appendXmlLog('error', '[失敗] ' + url.split('/').pop() + ': ' + (data.data?.message || ''));
+            }
+          } catch (err) {
+            appendXmlLog('error', '[失敗] ' + url.split('/').pop() + ': ' + err.message);
+          }
+
+          done++;
+          const pct = Math.round(done / total * 100);
+          fill.style.width = pct + '%';
+          count.textContent = done + ' / ' + total;
+        }
+
+        // 全完了 → finishを呼んでダウンロード
+        label.textContent = 'CSV生成中...';
+        const fd2 = new FormData();
+        fd2.append('action', '<?= XmlMediaImportHook::ACTION_FINISH ?>');
+        fd2.append('nonce', nonce);
+        fd2.append('token', token);
+
+        const finishResp = await fetch(ajaxUrl, {
+          method: 'POST',
+          body: fd2
+        });
+        const finishData = await finishResp.json();
+
+        if (!finishData.success) throw new Error(finishData.data?.message || 'CSV生成失敗');
+
+        const dl_token = finishData.data.dl_token;
+
+        // 変換ボタンは処理完了後に非表示にする（ロールバック期間中は不要）
+        btn.hidden = true;
+
+        // ダウンロードボタンを表示する（ページ遷移まで消さない）
+        label.textContent = '完了！ 画像置換済みCSVをダウンロード ↓';
+        const dlBtn = document.createElement('button');
+        dlBtn.textContent = '画像置換済みCSVをダウンロード';
+        dlBtn.className = 'csv-button -xml';
+        dlBtn.style.marginTop = '8px';
+        dlBtn.onclick = async function() {
+          dlBtn.disabled = true;
+          dlBtn.textContent = 'ダウンロード中...';
+          const fd3 = new FormData();
+          fd3.append('action', 'xml_csv_download');
+          fd3.append('nonce', nonce);
+          fd3.append('dl_token', dl_token);
+          const dlResp = await fetch(ajaxUrl, {
+            method: 'POST',
+            body: fd3
+          });
+          if (!dlResp.ok) {
+            const err = await dlResp.json();
+            appendXmlLog('error', err.data?.message || 'ダウンロード失敗');
+            dlBtn.disabled = false;
+            dlBtn.textContent = '画像置換済みCSVをダウンロード';
+            return;
+          }
+          const blob = await dlResp.blob();
+          triggerDownload(blob, filename + '_media.csv');
+          // ダウンロード後も dlBtn は残す（ページ遷移まで再DL可能）
+          dlBtn.disabled = false;
+          dlBtn.textContent = '画像置換済みCSVをダウンロード';
+        };
+        progress.appendChild(dlBtn);
+
+        // ロールバックボタンを追加する（ページ遷移まで有効、dl_token が生きている間のみ機能する）
+        const rollbackBtn = document.createElement('button');
+        rollbackBtn.textContent = '登録メディアをまとめて削除';
+        rollbackBtn.className = 'csv-button -xml -rollback';
+        rollbackBtn.style.marginTop = '8px';
+        rollbackBtn.style.marginLeft = '8px';
+        rollbackBtn.onclick = async function() {
+          if (!confirm('今回インポートしたメディアをすべて削除します。よろしいですか？')) return;
+          rollbackBtn.disabled = true;
+          rollbackBtn.textContent = '削除中...';
+          const fd4 = new FormData();
+          fd4.append('action', '<?= XmlMediaImportHook::ACTION_ROLLBACK ?>');
+          fd4.append('nonce', nonce);
+          fd4.append('dl_token', dl_token);
+          try {
+            const rbResp = await fetch(ajaxUrl, {
+              method: 'POST',
+              body: fd4
+            });
+            const rbData = await rbResp.json();
+            if (!rbData.success) throw new Error(rbData.data?.message || 'ロールバック失敗');
+            const {
+              deleted,
+              failed
+            } = rbData.data;
+            appendXmlLog('ok', `ロールバック完了: ${deleted}件削除${failed > 0 ? '、' + failed + '件失敗' : ''}`);
+            // ロールバック完了後はダウンロード・ロールバック両ボタンを無効化する
+            dlBtn.disabled = true;
+            dlBtn.textContent = '（ロールバック済み）';
+            rollbackBtn.remove();
+          } catch (err) {
+            appendXmlLog('error', 'ロールバック失敗: ' + err.message);
+            rollbackBtn.disabled = false;
+            rollbackBtn.textContent = '登録メディアをまとめて削除';
+          }
+        };
+        progress.appendChild(rollbackBtn);
+
+      } catch (err) {
+        appendXmlLog('error', 'エラー: ' + err.message);
+        label.textContent = 'エラーが発生しました';
+        // エラー時は変換ボタンを再表示する
+        btn.hidden = false;
+        btn.disabled = false;
+        btn.textContent = 'CSVに変換してダウンロード';
+      }
+    });
+
+    function triggerDownload(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    }
+
+    function appendXmlLog(type, text) {
+      const el = document.createElement('div');
+      el.className = 'csv-log-item -' + type;
+      el.textContent = text;
+      logEl.appendChild(el);
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+  })();
+
+  // 履歴削除ボタン
+  (function() {
+    const nonce = '<?= \wp_create_nonce(XmlMediaImportHook::nonceAction()) ?>';
+    const ajaxUrl = '<?= \admin_url('admin-ajax.php') ?>';
+
+    document.addEventListener('click', async function(e) {
+      const btn = e.target.closest('.xml-history-delete-btn');
+      if (!btn) return;
+
+      if (!confirm('このインポート分のメディアをすべて削除しますか？')) return;
+
+      const historyId = btn.dataset.id;
+      btn.disabled = true;
+      btn.textContent = '削除中...';
+
+      try {
+        const fd = new FormData();
+        fd.append('action', '<?= XmlMediaImportHook::ACTION_HISTORY_DELETE ?>');
+        fd.append('nonce', nonce);
+        fd.append('history_id', historyId);
+
+        const resp = await fetch(ajaxUrl, {
+          method: 'POST',
+          body: fd
+        });
+        const data = await resp.json();
+
+        if (!data.success) throw new Error(data.data?.message || '削除失敗');
+
+        // 該当行を履歴テーブルから除去する
+        const row = btn.closest('tr');
+        row && row.remove();
+
+        // テーブルが空になったら履歴ブロックごと消す
+        const tbody = document.querySelector('#xml-import-history tbody');
+        if (tbody && tbody.querySelectorAll('tr').length === 0) {
+          const historyEl = document.getElementById('xml-import-history');
+          historyEl && historyEl.remove();
+        }
+      } catch (err) {
+        alert('削除失敗: ' + err.message);
+        btn.disabled = false;
+        btn.textContent = '削除';
+      }
+    });
   })();
 </script>
 
@@ -539,6 +944,36 @@ $importers  = Config::get('cms.option_pages.csv-in-exporter.importer');
     transform: scale(0.98);
   }
 
+  .csv-section.-xml {
+    margin-top: 20px;
+  }
+
+  .csv-xml-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 20px 32px;
+    margin-bottom: 24px;
+  }
+
+  @media (max-width: 900px) {
+    .csv-xml-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .csv-button.-xml {
+    background: #1e40af;
+    color: #fff;
+  }
+
+  .csv-button.-xml:hover {
+    background: #1d4ed8;
+  }
+
+  .csv-button.-xml:active {
+    transform: scale(0.98);
+  }
+
   .csv-button:focus-visible {
     outline: none;
     box-shadow: 0 0 0 3px rgba(24, 24, 27, 0.2);
@@ -547,6 +982,57 @@ $importers  = Config::get('cms.option_pages.csv-in-exporter.importer');
   .csv-button:disabled {
     opacity: 0.5;
     cursor: not-allowed;
+  }
+
+  .csv-button.-small {
+    padding: 4px 10px;
+    font-size: 0.75rem;
+    border-radius: 6px;
+  }
+
+  .csv-button.-danger {
+    background: #ef4444;
+    color: #fff;
+  }
+
+  .csv-button.-danger:hover {
+    background: #dc2626;
+  }
+
+  .csv-xml-history {
+    margin-top: 24px;
+    border-top: 1px solid #f4f4f5;
+    padding-top: 20px;
+  }
+
+  .csv-xml-history h3 {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: #3f3f46;
+    margin: 0 0 12px 0;
+  }
+
+  .csv-xml-history__table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.8125rem;
+  }
+
+  .csv-xml-history__table th,
+  .csv-xml-history__table td {
+    padding: 8px 12px;
+    text-align: left;
+    border-bottom: 1px solid #f4f4f5;
+  }
+
+  .csv-xml-history__table th {
+    color: #71717a;
+    font-weight: 500;
+  }
+
+  .csv-xml-history__table td:last-child {
+    text-align: right;
+    white-space: nowrap;
   }
 
   .csv-progress {

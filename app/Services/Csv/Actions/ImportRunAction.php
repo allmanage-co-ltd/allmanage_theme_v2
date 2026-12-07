@@ -107,6 +107,16 @@ class ImportRunAction
         $action($post_id, $key, $value, $config);
       }
 
+      // タクソノミー設定後に post_status を再適用する
+      // SavePostTaxonomyRequired フックが「タームなし」と判断して draft に落とすため、
+      // 全アクション完了後に改めてステータスを反映する
+      if (!$this->isDryRun && $post_id > 0) {
+        $status = $row['post_status'] ?? '';
+        if ($status !== '') {
+          wp_update_post(['ID' => $post_id, 'post_status' => $status]);
+        }
+      }
+
       $log[] = $rowLog;
 
       // 1行処理するたびに進捗コールバックを呼ぶ

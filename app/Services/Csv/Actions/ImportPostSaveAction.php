@@ -55,6 +55,12 @@ class ImportPostSaveAction
             $data[$mappedKey] = $this->normalizeValue($mappedKey, $value);
         }
 
+        // post_date があって post_date_gmt がない場合、WP のタイムゾーン設定を使って UTC に変換する
+        // 両方揃っていないと wp_insert_post が整合性チェックで draft に落とすことがある
+        if (isset($data['post_date']) && !isset($data['post_date_gmt'])) {
+            $data['post_date_gmt'] = \get_gmt_from_date($data['post_date']);
+        }
+
         $post_id = (int) ($data['ID'] ?? 0);
 
         if ($this->isDryRun) {

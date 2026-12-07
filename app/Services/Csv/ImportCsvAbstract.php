@@ -58,8 +58,8 @@ abstract class ImportCsvAbstract
   {
     $isDryRun = isset($_REQUEST[static::dryRunParam()]);
 
-    // Ajax リクエスト時はストリーミングで進捗を返す
-    if ($this->isAjax()) {
+    // X-Requested-With ヘッダーがなくても $_FILES があればストリーミングで処理する
+    if ($this->isAjax() || !empty($_FILES)) {
       $this->handleStreaming($isDryRun);
       return;
     }

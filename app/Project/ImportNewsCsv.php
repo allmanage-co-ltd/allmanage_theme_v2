@@ -104,19 +104,19 @@ final class ImportNewsCsv extends ImportCsvAbstract
         'explode'  => ',',
       ],
 
-      'acf_is_public'  => [
-        'action'      => CsvColumnActionEnum::UpdateMeta,
-        'type'        => CsvValueTypeEnum::Bool,
-        'true_values' => ['公開', '1', true],
-      ],
-      'acf_price'      => [
-        'action' => CsvColumnActionEnum::UpdateMeta,
-        'type'   => CsvValueTypeEnum::Text,
-      ],
-      'acf_check'      => [
-        'action' => CsvColumnActionEnum::UpdateMeta,
-        'type'   => CsvValueTypeEnum::Array,
-      ],
+      // 'acf_is_public'  => [
+      //   'action'      => CsvColumnActionEnum::UpdateMeta,
+      //   'type'        => CsvValueTypeEnum::Bool,
+      //   'true_values' => ['公開', '1', true],
+      // ],
+      // 'acf_price'      => [
+      //   'action' => CsvColumnActionEnum::UpdateMeta,
+      //   'type'   => CsvValueTypeEnum::Text,
+      // ],
+      // 'acf_check'      => [
+      //   'action' => CsvColumnActionEnum::UpdateMeta,
+      //   'type'   => CsvValueTypeEnum::Array,
+      // ],
     ];
   }
 }
