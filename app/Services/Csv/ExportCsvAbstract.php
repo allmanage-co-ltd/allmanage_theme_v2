@@ -57,7 +57,10 @@ abstract class ExportCsvAbstract
                     Html::table($this->toArray());
                     exit;
                 }
-                // 通常アクセス時は従来どおりテーブル表示
+                // 通常アクセス時もバッファをクリアしてテーブルのみ出力
+                while (ob_get_level() > 0) {
+                    ob_end_clean();
+                }
                 Html::table($this->toArray());
                 exit;
             }

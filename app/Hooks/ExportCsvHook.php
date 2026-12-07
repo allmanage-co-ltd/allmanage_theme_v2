@@ -21,7 +21,21 @@ class ExportCsvHook implements BootableWpHookInterface
 
   private function register(): void
   {
-    foreach (Config::get('cms.option_pages.csv-in-exporter.exporter', []) as $class) {
+    // $page でconfig keyを動的に解決し、タイポのあるスラッグにも対応する
+    $page = $_GET['page'] ?? '';
+    $exporters = Config::get("cms.option_pages.{$page}.exporter", []);
+
+    // pageパラメータがconfig keyと一致しない場合は全option_pagesからslugで検索する
+    if (empty($exporters)) {
+      foreach (Config::get('cms.option_pages', []) as $config) {
+        if (isset($config['slug']) && $config['slug'] === $page) {
+          $exporters = $config['exporter'] ?? [];
+          break;
+        }
+      }
+    }
+
+    foreach ($exporters as $class) {
       if (!\is_string($class) || !\is_subclass_of($class, ExportCsvAbstract::class)) {
         continue;
       }

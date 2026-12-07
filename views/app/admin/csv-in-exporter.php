@@ -81,7 +81,7 @@ $importers  = Config::get('cms.option_pages.csv-in-exporter.importer');
 
         <?php if (!empty($exporters)): ?>
           <form method="get" class="csv-form" id="csv-export-form" action="<?= esc_url(admin_url('admin.php')) ?>">
-            <input type="hidden" name="page" value="<?= esc_attr(Config::get('cms.option_pages.csv-in-exporter.slug')) ?>">
+            <input type="hidden" name="page" value="<?= esc_attr($_GET['page'] ?? '') ?>">
 
             <div class="csv-field">
               <label>投稿タイプ</label>

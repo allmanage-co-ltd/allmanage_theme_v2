@@ -15,6 +15,8 @@
 - `app/Services/Csv/ImportCsvAbstract.php`: `X-Requested-With` ヘッダーがnginxや環境で除去される場合に `isAjax()` が false になりストリーミング処理に入れない問題を修正。`$_FILES` が存在する場合もストリーミングパスで処理するようにした
 
 ### Added
+- `app/Hooks/PurgeDuplicatePostsHook.php` / `views/app/admin/dedup-posts.php`: 投稿一覧に「重複削除」リンクを追加。post_title + post_content が一致する重複投稿をプレビュー確認 → 完全削除できるツールを追加
+- `app/Hooks/ExportCsvHook.php` / `app/Hooks/ImportCsvHook.php`: `$_GET['page']` のスラッグで config key を動的に解決するようにし、タイポのあるスラッグでも正しく動作するよう修正
 - `app/Services/Xml/WxrParser.php`: WordPress WXR形式 XMLをパースして投稿・添付ファイル情報を構造化配列で返すユーティリティクラスを追加
 - `app/Services/Xml/WxrToCsvConverter.php`: WxrParserの出力をCSV行配列に変換するクラスを追加。対象投稿タイプ・カテゴリー形式（name/slug）・attachment行の有無をオプションで指定可能
 - `app/Hooks/ConvertXmlToCsvHook.php`: XMLファイルアップロードを受け取りCSVダウンロードを行うフッククラスを追加。nonce検証・権限チェック・拡張子バリデーション付き。旧ドメイン→新ドメインのURL一括置換オプション・画像メディアインポートオプション付き

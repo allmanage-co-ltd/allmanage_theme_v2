@@ -25,7 +25,21 @@ class ImportCsvHook implements BootableWpHookInterface
       return;
     }
 
-    foreach (Config::get('cms.option_pages.csv-in-exporter.importer', []) as $class) {
+    // $page でconfig keyを動的に解決し、タイポのあるスラッグにも対応する
+    $page = $_GET['page'] ?? '';
+    $importers = Config::get("cms.option_pages.{$page}.importer", []);
+
+    // pageパラメータがconfig keyと一致しない場合は全option_pagesからslugで検索する
+    if (empty($importers)) {
+      foreach (Config::get('cms.option_pages', []) as $config) {
+        if (isset($config['slug']) && $config['slug'] === $page) {
+          $importers = $config['importer'] ?? [];
+          break;
+        }
+      }
+    }
+
+    foreach ($importers as $class) {
       if (!\is_string($class) || !\is_subclass_of($class, ImportCsvAbstract::class)) {
         continue;
       }
