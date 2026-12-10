@@ -6,6 +6,7 @@ namespace App\Hooks;
 
 use App\Interfaces\BootableWpHookInterface;
 use App\Services\Logger\AccessLogReader;
+use App\Services\Logger\IpBlockManager;
 
 /**---------------------------------------------
  * セキュリティ強化フッククラス
@@ -52,6 +53,7 @@ class SetupSecurity implements BootableWpHookInterface
     add_action('wp_ajax_allmanage_block_ip',    $this->ajaxBlockIp(...));
     add_action('wp_ajax_allmanage_unblock_ip',  $this->ajaxUnblockIp(...));
     add_action('wp_ajax_allmanage_get_ip_logs', $this->ajaxGetIpLogs(...));
+    add_action('wp_ajax_allmanage_manage_ip', $this->ajaxManageIp(...));
 
     // 高リスク10件以上のIPを1時間ごとに自動ブロックする
     add_action('allmanage_auto_block_check', $this->runAutoBlock(...));
@@ -179,47 +181,11 @@ class SetupSecurity implements BootableWpHookInterface
    */
   public function runAutoBlock(): void
   {
-    $period = AccessLogReader::resolvePeriod(self::AUTO_BLOCK_PERIOD);
-    $released_at = (array) get_option('allmanage_ip_released_at', []);
-
-    // IP別の高リスク件数を集計する
-    $ip_high_counts = [];
-    foreach (AccessLogReader::suspiciousEntries($period['date_from'], $period['date_to']) as $entry) {
-      $ip = $entry['ip'];
-      if ($ip === '' || $entry['level'] !== 'high') {
-        continue;
-      }
-
-      // 手動解除以前の検知は再ブロックの根拠から外す。
-      if (isset($released_at[$ip])) {
-        $detected_at = date_create_immutable($entry['datetime'], new \DateTimeZone('UTC'));
-        if ($detected_at === false || $detected_at->getTimestamp() <= $released_at[$ip]) {
-          continue;
-        }
-      }
-      $ip_high_counts[$ip] = ($ip_high_counts[$ip] ?? 0) + 1;
+    try {
+      IpBlockManager::run('cron');
+    } catch (\RuntimeException $e) {
+      error_log($e->getMessage());
     }
-
-    $blocked_ips = get_option('allmanage_blocked_ips', []);
-    if (!is_array($blocked_ips)) {
-      $blocked_ips = [];
-    }
-
-    $newly_blocked = [];
-    foreach ($ip_high_counts as $ip => $count) {
-      if ($count >= self::AUTO_BLOCK_THRESHOLD && !in_array($ip, $blocked_ips, true)) {
-        $blocked_ips[]   = $ip;
-        $newly_blocked[] = $ip;
-      }
-    }
-
-    if (!empty($newly_blocked)) {
-      if (!update_option('allmanage_blocked_ips', $blocked_ips, false)
-        && get_option('allmanage_blocked_ips', []) !== $blocked_ips) {
-        return;
-      }
-    }
-    update_option('allmanage_auto_block_last_run', time(), false);
   }
 
   /**
@@ -250,70 +216,65 @@ class SetupSecurity implements BootableWpHookInterface
    */
   public function ajaxBlockIp(): void
   {
-    if (!current_user_can('manage_options')) {
-      wp_send_json_error('権限がありません', 403);
-    }
-
-    $nonce = sanitize_text_field($_POST['nonce'] ?? '');
-    if (!wp_verify_nonce($nonce, 'allmanage_block_ip')) {
-      wp_send_json_error('nonceが無効です', 403);
-    }
-
-    $ip = sanitize_text_field($_POST['ip'] ?? '');
-    if (!$ip || !filter_var($ip, FILTER_VALIDATE_IP)) {
-      wp_send_json_error('IPアドレスが無効です', 400);
-    }
-
-    $blocked = get_option('allmanage_blocked_ips', []);
-    if (!is_array($blocked)) {
-      $blocked = [];
-    }
-
-    if (!in_array($ip, $blocked, true)) {
-      $blocked[] = $ip;
-      update_option('allmanage_blocked_ips', $blocked, false);
-    }
-
-    wp_send_json_success(['ip' => $ip, 'blocked' => $blocked]);
+    $this->changeIp('block', 'allmanage_block_ip');
   }
 
-  /**
-   * Ajax: IPをブロックリストから削除する（管理者専用）
-   */
+  /** 管理者が指定したIPのブロックを解除する。 */
   public function ajaxUnblockIp(): void
   {
+    $this->changeIp('unblock', 'allmanage_unblock_ip');
+  }
+
+  /** 手動実行・判定用解除時刻・ホワイトリストの操作を処理する。 */
+  public function ajaxManageIp(): void
+  {
+    $this->verifyIpAction('allmanage_manage_ip');
+    $operation = sanitize_text_field($_POST['operation'] ?? '');
+    if ($operation === 'run') {
+      try {
+        $result = IpBlockManager::run('admin', get_current_user_id());
+      } catch (\RuntimeException $e) {
+        wp_send_json_error($e->getMessage(), 500);
+      }
+      if ($result['status'] !== 'success') {
+        wp_send_json_error($result, 500);
+      }
+      wp_send_json_success($result);
+    }
+    if (!in_array($operation, ['reset_release', 'allow', 'disallow'], true)) {
+      wp_send_json_error('不明な操作です', 400);
+    }
+    $this->changeIp($operation, 'allmanage_manage_ip');
+  }
+
+  /** 管理者操作のPOST・権限・nonceを検証する。 */
+  private function verifyIpAction(string $action): void
+  {
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+      wp_send_json_error('POSTが必要です', 405);
+    }
     if (!current_user_can('manage_options')) {
       wp_send_json_error('権限がありません', 403);
     }
-
-    $nonce = sanitize_text_field($_POST['nonce'] ?? '');
-    if (!wp_verify_nonce($nonce, 'allmanage_unblock_ip')) {
+    if (!wp_verify_nonce(sanitize_text_field($_POST['nonce'] ?? ''), $action)) {
       wp_send_json_error('nonceが無効です', 403);
     }
+  }
 
-    $ip = sanitize_text_field($_POST['ip'] ?? '');
-    if (!$ip) {
+  /** IPv4・IPv6を検証し、従来のAJAXレスポンス形式で返す。 */
+  private function changeIp(string $action, string $nonceAction): void
+  {
+    $this->verifyIpAction($nonceAction);
+    $ip = is_string($_POST['ip'] ?? null) ? trim(wp_unslash($_POST['ip'])) : '';
+    if (!filter_var($ip, FILTER_VALIDATE_IP)) {
       wp_send_json_error('IPアドレスが無効です', 400);
     }
 
-    $blocked = get_option('allmanage_blocked_ips', []);
-    if (!is_array($blocked)) {
-      $blocked = [];
+    try {
+      $blocked = IpBlockManager::change($action, $ip, get_current_user_id());
+    } catch (\RuntimeException $e) {
+      wp_send_json_error($e->getMessage(), 500);
     }
-
-    $released_at = (array) get_option('allmanage_ip_released_at', []);
-    $released_at[$ip] = time();
-    if (!update_option('allmanage_ip_released_at', $released_at, false)
-      && get_option('allmanage_ip_released_at', []) !== $released_at) {
-      wp_send_json_error('解除日時を保存できませんでした', 500);
-    }
-
-    $blocked = array_values(array_filter($blocked, fn($b) => $b !== $ip));
-    if (!update_option('allmanage_blocked_ips', $blocked, false)
-      && get_option('allmanage_blocked_ips', []) !== $blocked) {
-      wp_send_json_error('ブロックリストを保存できませんでした', 500);
-    }
-
     wp_send_json_success(['ip' => $ip, 'blocked' => $blocked]);
   }
 

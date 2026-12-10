@@ -6,6 +6,7 @@ use App\Helpers\Path;
 use App\Services\Config;
 use App\Services\Logger\AccessLogReader;
 use App\Services\Logger\ActivityLogReader;
+use App\Services\Logger\IpBlockManager;
 
 /** ログビューワーのリクエストを解釈し、管理画面のテンプレートへ表示データを渡す。 */
 class LogViewer
@@ -258,15 +259,16 @@ class LogViewer
       );
     }
 
-    // IPブロックリストを取得する（suspicious タブ・ブロックボタン表示に使用）
-    $blocked_ips = get_option('allmanage_blocked_ips', []);
-    if (!is_array($blocked_ips)) {
-      $blocked_ips = [];
-    }
+    $block_state = IpBlockManager::snapshot();
+    $auto_block = IpBlockManager::evaluate($block_state);
+    $blocked_ips = $block_state['blocked'];
+    $last_run = $block_state['last_run'];
+    $release_history = $block_state['history']['releases'];
+    uasort($release_history, static fn (array $a, array $b): int => $b['time'] <=> $a['time']);
 
     // サブタブ
     $sus_subtab = sanitize_text_field($request['sus_subtab'] ?? 'log');
-    $sus_tabs = ['log' => '検知ログ', 'ranking' => '検知ランキング', 'blocklist' => 'ブロックリスト', 'risks' => 'リスク一覧', 'rules' => '検出項目一覧'];
+    $sus_tabs = ['log' => '検知ログ', 'ranking' => '検知ランキング', 'blocklist' => 'ブロックリスト', 'releases' => '解除履歴', 'risks' => 'リスク一覧', 'rules' => '検出項目一覧'];
     if (!isset($sus_tabs[$sus_subtab])) {
       $sus_subtab = 'log';
     }
@@ -294,7 +296,6 @@ class LogViewer
       );
       $ip_sus_map = $summary['rows'];
     }
-    $last_run = (int) get_option('allmanage_auto_block_last_run', 0);
     $rule_descriptions = [];
     $suspicious_rules = [];
     $ranked_detections = $sus_subtab === 'ranking' ? self::rankDetections($suspicious_entries) : [];
@@ -323,7 +324,7 @@ class LogViewer
       'sus_period_resolved', 'sus_period_date_from', 'sus_period_date_to', 'suspicious_entries',
       'sus_subtab', 'sus_tabs', 'sus_filters', 'sus_selected', 'sus_ip', 'sus_uri', 'sus_label',
       'summary', 'ip_sus_map', 'last_run', 'rule_descriptions', 'suspicious_rules',
-      'ranked_detections', 'sus_base_params', 'blocked_ips'
+      'ranked_detections', 'sus_base_params', 'blocked_ips', 'block_state', 'auto_block', 'release_history'
     );
   }
 

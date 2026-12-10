@@ -91,47 +91,52 @@ function lvTogglePanel(btn, bodyId) {
         }, 3000);
     }
 
+    async function submitOperation(button, action, operation, ip, nonce) {
+        var label = button.textContent;
+        button.disabled = true;
+        button.textContent = '処理中…';
+
+        var body = new FormData();
+        body.append('action', action);
+        body.append('operation', operation);
+        body.append('ip', ip);
+        body.append('nonce', nonce);
+
+        try {
+            var response = await fetch(ajaxurl, { method: 'POST', body: body });
+            var result = await response.json();
+            if (result.success || (operation === 'run' && result.data && result.data.status === 'failed')) {
+                location.reload();
+                return;
+            }
+            showToast(typeof result.data === 'string' ? result.data : '処理を完了できませんでした', true);
+        } catch (error) {
+            showToast('通信エラーが発生しました', true);
+        }
+        button.disabled = false;
+        button.textContent = label;
+    }
+
     document.addEventListener('click', function (e) {
-        var btn = e.target.closest('.lv-btn--block, .lv-btn--unblock');
-        if (!btn) return;
+        var button = e.target.closest('.lv-btn--block, .lv-btn--unblock, [data-ip-operation]');
+        if (!button) return;
 
-        var ip = btn.dataset.ip;
-        var nonce = btn.dataset.nonce;
-        var isBlock = btn.classList.contains('lv-btn--block');
-        var action = isBlock ? 'allmanage_block_ip' : 'allmanage_unblock_ip';
+        var ip = button.dataset.ip || '';
+        var operation = button.dataset.ipOperation || '';
+        if (operation === 'reset_release' && !window.confirm(
+            ip + ' の判定用解除時刻をリセットします。過去30日分の検知が次回の自動判定に戻ります。'
+        )) return;
 
-        btn.disabled = true;
-        btn.textContent = '処理中…';
+        var action = 'allmanage_manage_ip';
+        if (!operation) action = button.classList.contains('lv-btn--block') ? 'allmanage_block_ip' : 'allmanage_unblock_ip';
+        submitOperation(button, action, operation, ip, button.dataset.nonce);
+    });
 
-        var fd = new FormData();
-        fd.append('action', action);
-        fd.append('ip', ip);
-        fd.append('nonce', nonce);
-
-        fetch(ajaxurl, {
-            method: 'POST',
-            body: fd
-        })
-            .then(function (r) {
-                return r.json();
-            })
-            .then(function (data) {
-                if (data.success) {
-                    showToast(isBlock ? ip + ' をブロックしました' : ip + ' のブロックを解除しました');
-                    setTimeout(function () {
-                        location.reload();
-                    }, 800);
-                } else {
-                    showToast(data.data || 'エラーが発生しました', true);
-                    btn.disabled = false;
-                    btn.textContent = isBlock ? 'このIPをブロック' : 'ブロック解除';
-                }
-            })
-            .catch(function () {
-                showToast('通信エラーが発生しました', true);
-                btn.disabled = false;
-                btn.textContent = isBlock ? 'このIPをブロック' : 'ブロック解除';
-            });
+    var whitelist = document.querySelector('[data-ip-whitelist]');
+    if (whitelist) whitelist.addEventListener('submit', function (e) {
+        e.preventDefault();
+        submitOperation(whitelist.querySelector('button'), 'allmanage_manage_ip', 'allow',
+            whitelist.elements.ip.value, whitelist.dataset.nonce);
     });
 }());
 
@@ -230,6 +235,35 @@ function lvTogglePanel(btn, bodyId) {
         button.dataset.nonce = blocked ? workspace.dataset.unblockNonce : workspace.dataset.blockNonce;
         button.textContent = blocked ? 'ブロック解除' : 'このIPをブロック';
         actions.appendChild(button);
+
+        var whitelist = document.createElement('button');
+        whitelist.type = 'button';
+        whitelist.className = 'lv-btn lv-btn--sm sus-inline-btn';
+        whitelist.dataset.ip = ip;
+        whitelist.dataset.nonce = workspace.dataset.manageNonce;
+        whitelist.dataset.ipOperation = source.dataset.whitelist === '1' ? 'disallow' : 'allow';
+        whitelist.textContent = source.dataset.whitelist === '1' ? 'ホワイトリストから削除' : 'ホワイトリストに登録';
+        actions.appendChild(whitelist);
+    }
+
+    function renderAutoStatus(source) {
+        var details = pane.querySelector('.sus-auto-detail');
+        var totals = pane.querySelector('[data-auto-totals]');
+        totals.hidden = false;
+        totals.textContent = '検知総数 ' + source.dataset.total + '件 ｜ 高リスク ' + source.dataset.high
+            + '件 ｜ 中リスク ' + source.dataset.medium + '件';
+        details.hidden = source.dataset.ip === '不明';
+        if (details.hidden) return;
+
+        var count = Number(source.dataset.count);
+        var threshold = Number(workspace.dataset.threshold);
+        details.querySelector('[data-auto-count]').textContent = count + ' / ' + threshold + '件';
+        details.querySelector('[data-auto-remaining]').textContent = source.dataset.blocked === '1' || source.dataset.whitelist === '1'
+            ? '自動ブロック対象外（' + source.dataset.status + '）'
+            : count >= threshold ? '閾値に到達' : '閾値まで残り ' + (threshold - count) + '件';
+        details.querySelector('progress').value = Math.min(threshold, count);
+        details.querySelector('[data-auto-release]').textContent = source.dataset.released;
+        details.querySelector('[data-auto-excluded]').textContent = source.dataset.excluded + '件（過去30日）';
     }
 
     function selectSource(source, focusDetail) {
@@ -239,10 +273,14 @@ function lvTogglePanel(btn, bodyId) {
         source.setAttribute('aria-current', 'true');
         workspace.dataset.detailOpen = 'true';
         heading.textContent = source.dataset.ip === '不明' ? '接続元IP不明' : source.dataset.ip;
+        var currentLabel = pane.querySelector('.sus-detail-current');
+        currentLabel.hidden = source.dataset.ip === '不明';
         status.hidden = false;
         status.textContent = source.dataset.status;
         delete pane.dataset.risk;
         actions.replaceChildren();
+        renderAutoStatus(source);
+        renderAction(source);
         content.replaceChildren();
         feedback.textContent = '検知履歴を読み込み中…';
         if (focusDetail) heading.focus({ preventScroll: true });
@@ -253,7 +291,6 @@ function lvTogglePanel(btn, bodyId) {
             feedback.textContent = logs.length ? logs.length + '件の検知' : '指定期間の検知履歴はありません';
             if (logs.length) {
                 renderLogs(logs);
-                renderAction(source);
             }
         }).catch(function (error) {
             if (selection !== current) return;

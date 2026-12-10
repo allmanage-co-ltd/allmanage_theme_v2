@@ -10,8 +10,13 @@
  * リスク一覧・検出項目一覧: 判定と設定項目の参照
  */
 
-?>
+use App\Hooks\SetupSecurity;
+use App\Services\Logger\IpBlockManager;
 
+$threshold = SetupSecurity::AUTO_BLOCK_THRESHOLD;
+$manage_nonce = wp_create_nonce('allmanage_manage_ip');
+$format_timestamp = static fn (int $time): string => $time > 0 ? $to_jst(gmdate('Y-m-d H:i:s', $time)) . ' JST' : '記録なし';
+?>
 <div class="sus-view">
   <nav class="sus-nav" aria-label="不審アクセス">
     <?php foreach ($sus_tabs as $key => $label) : ?>
@@ -29,6 +34,7 @@
   $block_nonce = wp_create_nonce('allmanage_block_ip');
   $unblock_nonce = wp_create_nonce('allmanage_unblock_ip');
 ?>
+  <?php include __DIR__ . '/_auto-block.php'; ?>
   <div class="lv-card sus-workspace" data-sus-workspace
     data-home-url="<?= esc_url(home_url('/')) ?>"
     data-date-from="<?= esc_attr($sus_period_date_from) ?>"
@@ -37,6 +43,8 @@
     data-label-filter="<?= esc_attr($sus_label) ?>"
     data-ip-filter="<?= esc_attr($sus_ip) ?>"
     data-log-nonce="<?= esc_attr(wp_create_nonce('allmanage_get_ip_logs')) ?>"
+    data-threshold="<?= (int) $threshold ?>"
+    data-manage-nonce="<?= esc_attr($manage_nonce) ?>"
     data-block-nonce="<?= esc_attr($block_nonce) ?>"
     data-unblock-nonce="<?= esc_attr($unblock_nonce) ?>">
     <section class="sus-list-pane" aria-labelledby="sus-list-heading">
@@ -44,14 +52,6 @@
         <h3 id="sus-list-heading">接続元IP</h3>
         <span><?= count($ip_sus_map) ?> / <?= (int) $summary['ip_count'] ?> IP</span>
       </div>
-      <p class="sus-auto-check">
-        自動ブロック最終確認
-        <?php if ($last_run) : ?>
-          <time datetime="<?= esc_attr(gmdate(DATE_ATOM, $last_run)) ?>"><?= esc_html($to_jst(gmdate('Y-m-d H:i:s', $last_run))) ?> JST</time>
-        <?php else : ?>
-          <span>確認記録なし</span>
-        <?php endif; ?>
-      </p>
       <!-- 期間選択バー -->
       <form method="get" action="<?= esc_url(admin_url('admin.php')) ?>" class="sus-period-bar">
         <input type="hidden" name="page" value="log-viewer">
@@ -111,7 +111,10 @@
       <?php else : ?>
         <ul class="sus-sources">
           <?php foreach ($ip_sus_map as $ip_addr => $ip_data) :
-            $status = $ip_data['blocked'] ? 'ブロック済み' : ($ip_addr === '不明' ? 'IP不明' : '未ブロック');
+            $auto_count = $auto_block['counts'][$ip_addr] ?? 0;
+            $released_at = (int) ($block_state['released'][$ip_addr] ?? 0);
+            $last_release = (int) ($release_history[$ip_addr]['time'] ?? 0);
+            $status = $ip_addr === '不明' ? 'IP不明' : IpBlockManager::status($ip_addr, $block_state, $auto_count);
             $max_risk = $ip_data['high'] > 0 ? 'high' : ($ip_data['medium'] > 0 ? 'medium' : 'low');
           ?>
             <li>
@@ -119,7 +122,14 @@
                 data-ip="<?= esc_attr($ip_addr) ?>"
                 data-risk="<?= esc_attr($max_risk) ?>"
                 data-blocked="<?= $ip_data['blocked'] ? '1' : '0' ?>"
-                data-status="<?= esc_attr($status) ?>">
+                data-status="<?= esc_attr($status) ?>"
+                data-count="<?= (int) $auto_count ?>"
+                data-excluded="<?= (int) ($auto_block['excluded'][$ip_addr] ?? 0) ?>"
+                data-released="<?= esc_attr($format_timestamp($released_at)) ?>"
+                data-high="<?= (int) $ip_data['high'] ?>"
+                data-medium="<?= (int) $ip_data['medium'] ?>"
+                data-total="<?= (int) ($ip_data['high'] + $ip_data['medium'] + $ip_data['low']) ?>"
+                data-whitelist="<?= isset($block_state['whitelist'][$ip_addr]) ? '1' : '0' ?>">
                 <span class="sus-source-title">
                   <code><?= esc_html($ip_addr) ?></code>
                   <span class="sus-source-status<?= $ip_data['blocked'] ? ' -blocked' : '' ?>"><?= esc_html($status) ?></span>
@@ -131,6 +141,14 @@
                     <span class="lv-badge-medium">中リスク <?= (int) $ip_data['medium'] ?></span>
                   </span>
                 </span>
+                <?php if ($ip_addr !== '不明') : ?>
+                  <span class="sus-source-auto">
+                    自動判定 <strong><?= (int) $auto_count ?> / <?= (int) $threshold ?>件</strong>
+                  </span>
+                  <?php if ($last_release) : ?>
+                    <span class="sus-source-time">最終手動解除 <?= esc_html($format_timestamp($last_release)) ?></span>
+                  <?php endif; ?>
+                <?php endif; ?>
               </button>
             </li>
           <?php endforeach; ?>
@@ -142,11 +160,25 @@
       <button type="button" class="lv-btn lv-btn--sm sus-inline-btn sus-back">← 接続元一覧へ</button>
       <div class="sus-detail-header">
         <div>
+          <p class="sus-detail-current" hidden>閲覧中の接続元IP</p>
           <h3 id="sus-detail-heading" tabindex="-1">検知履歴</h3>
           <p class="sus-detail-status" hidden></p>
         </div>
         <div class="sus-detail-actions"></div>
       </div>
+      <div class="sus-auto-detail" hidden>
+        <div class="sus-auto-detail-head">
+          <h4>自動ブロック判定 <span>過去30日</span></h4>
+          <strong data-auto-count></strong>
+        </div>
+        <progress max="<?= (int) $threshold ?>" value="0" aria-label="自動ブロック判定の進捗"></progress>
+        <p data-auto-remaining></p>
+        <dl class="sus-auto-detail-meta">
+          <div><dt>判定用の解除日時</dt><dd data-auto-release></dd></div>
+          <div><dt>解除による除外</dt><dd data-auto-excluded></dd></div>
+        </dl>
+      </div>
+      <p class="sus-detail-totals" data-auto-totals hidden></p>
       <p class="sus-detail-feedback" role="status"></p>
       <div class="sus-detail-content"></div>
     </section>
@@ -164,6 +196,7 @@
         <?php foreach ($blocked_ips as $bip) : ?>
           <li>
             <code><?= esc_html($bip) ?></code>
+            <span><?= esc_html(IpBlockManager::status($bip, $block_state, $auto_block['counts'][$bip] ?? 0)) ?></span>
             <button type="button" class="lv-btn lv-btn--sm sus-inline-btn lv-btn--unblock"
               data-ip="<?= esc_attr($bip) ?>"
               data-nonce="<?= esc_attr(wp_create_nonce('allmanage_unblock_ip')) ?>">ブロック解除</button>
@@ -172,6 +205,8 @@
       </ul>
     <?php endif; ?>
   </section>
+<?php elseif ($sus_subtab === 'releases') : ?>
+  <?php include __DIR__ . '/_release-history.php'; ?>
 <?php elseif ($sus_subtab === 'risks') : ?>
   <section class="lv-card sus-reference" aria-labelledby="sus-risk-heading">
     <h3 id="sus-risk-heading">リスクの判定</h3>
