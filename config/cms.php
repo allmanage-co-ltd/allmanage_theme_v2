@@ -38,6 +38,7 @@ return [
       'hierarchical'  => true,
       'public'        => true,
       'show_ui'       => true,
+      'show_in_rest' => true,
       'default_terms' => [
         ['name' => 'お知らせ', 'slug' => 'info'],
       ],
