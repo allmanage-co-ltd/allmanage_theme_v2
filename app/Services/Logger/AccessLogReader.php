@@ -16,91 +16,6 @@ use App\Services\Config;
  */
 class AccessLogReader
 {
-  /** 不審アクセス検出パターン */
-  private const SUSPICIOUS_PATTERNS = [
-
-    // アップロードディレクトリ内の実行可能ファイル
-    ['pattern' => '#/wp-content/uploads/[^?]*\.(?:php[0-9]*|phtml|pht|phar)(?:[/.;]|$)#i', 'label' => 'uploads へのPHP実行試行', 'level' => 'high', 'field' => 'path'],
-
-    // 環境設定ファイル
-    ['pattern' => '#/\.env(?:\.[^/]+)?(?:/|$)#i', 'label' => '環境設定ファイルアクセス試行', 'level' => 'high', 'field' => 'path'],
-
-    // バージョン管理ディレクトリ
-    ['pattern' => '#/\.(?:git|svn|hg)(?:/|$)#i', 'label' => 'バージョン管理情報アクセス試行', 'level' => 'high', 'field' => 'path'],
-
-    // Webサーバー設定ファイル
-    ['pattern' => '#/\.(?:htaccess|htpasswd|user\.ini)(?:/|$)#i', 'label' => 'サーバー設定ファイルアクセス試行', 'level' => 'high', 'field' => 'path'],
-
-    // WordPress設定ファイル
-    ['pattern' => '#/wp-config\.php(?:[.~][^/]*)?(?:/|$)#i', 'label' => 'WP設定ファイルアクセス試行', 'level' => 'high', 'field' => 'path'],
-
-    // アプリケーション設定ファイルのバックアップ
-    ['pattern' => '#/(?:config|configuration|settings|database|wp-config)\.(?:php|ini|json|ya?ml)(?:\.(?:bak|old|orig|save|backup|swp)|~)(?:/|$)#i', 'label' => '設定バックアップファイル探索', 'level' => 'high', 'field' => 'path'],
-
-    // WordPressデバッグログ
-    ['pattern' => '#/wp-content/debug\.log(?:[./]|$)#i', 'label' => 'WPデバッグログアクセス試行', 'level' => 'high', 'field' => 'path'],
-
-    // サーバーエラーログ
-    ['pattern' => '#/(?:error_log|error\.log|php_error\.log|php_errors\.log)(?:/|$)#i', 'label' => 'エラーログアクセス試行', 'level' => 'high', 'field' => 'path'],
-
-    // データベースダンプ
-    ['pattern' => '#/[^/]+\.(?:sql|sqlite|sqlite3)(?:\.(?:gz|zip|bz2|xz))?(?:/|$)#i', 'label' => 'データベースファイル探索', 'level' => 'high', 'field' => 'path'],
-
-    // SSH関連情報
-    ['pattern' => '#/\.ssh(?:/|$)|/(?:id_rsa|id_dsa|id_ecdsa|id_ed25519)(?:/|$)#i', 'label' => 'SSH認証情報アクセス試行', 'level' => 'high', 'field' => 'path'],
-
-    // クラウド認証情報
-    ['pattern' => '#/(?:\.aws/(?:credentials|config)|\.docker/config\.json|\.kube/config)(?:/|$)#i', 'label' => 'クラウド認証情報アクセス試行', 'level' => 'high', 'field' => 'path'],
-
-    // Composer認証情報
-    ['pattern' => '#/(?:\.composer/|composer/)?auth\.json(?:/|$)#i', 'label' => 'Composer認証情報アクセス試行', 'level' => 'high', 'field' => 'path'],
-
-    // ディレクトリトラバーサル
-    ['pattern' => '#(?:\.\.|%2e%2e|\.%2e|%2e\.|%252e%252e)(?:/|\\\\|%2f|%5c|%252f|%255c)#i', 'label' => 'ディレクトリトラバーサル試行', 'level' => 'high', 'field' => 'uri'],
-
-    // OS機密ファイル
-    ['pattern' => '#/(?:etc/(?:passwd|shadow|sudoers)|proc/(?:self|[0-9]+)/(?:environ|cmdline)|windows/win\.ini)(?:[/?&]|$)#i', 'label' => 'OS機密ファイルアクセス試行', 'level' => 'high', 'field' => 'uri'],
-
-    // PHPストリームラッパー
-    ['pattern' => '#(?:php|phar|expect|zip)://#i', 'label' => 'PHPストリームラッパー悪用試行', 'level' => 'high', 'field' => 'uri'],
-
-    // PHPコードの直接挿入
-    ['pattern' => '#<\?php\b|<\?=#i', 'label' => 'PHPコードインジェクション試行', 'level' => 'high', 'field' => 'uri'],
-
-    // 既知のWebシェル名
-    ['pattern' => '#/(?:c99(?:shell)?|r57(?:shell)?|wso(?:shell)?|b374k|webshell|backdoor)\.(?:php[0-9]*|phtml)(?:/|$)#i', 'label' => '既知Webシェルアクセス試行', 'level' => 'high', 'field' => 'path'],
-
-    // PHPUnitの開発用ファイル
-    ['pattern' => '#/phpunit/[^?]*eval-stdin\.php(?:/|$)#i', 'label' => 'PHPUnit脆弱性悪用試行', 'level' => 'high', 'field' => 'path'],
-
-    // PHP実行環境の調査
-    ['pattern' => '#/(?:phpinfo|php_info|info_php)\.php(?:/|$)#i', 'label' => 'PHP実行環境探索', 'level' => 'medium', 'field' => 'path'],
-
-    // ディレクトリ管理情報
-    ['pattern' => '#/(?:\.DS_Store|Thumbs\.db)(?:/|$)#i', 'label' => 'ディレクトリ管理情報探索', 'level' => 'medium', 'field' => 'path'],
-
-    // パッケージ構成情報
-    ['pattern' => '#/(?:composer\.(?:json|lock)|package(?:-lock)?\.json|yarn\.lock)(?:/|$)#i', 'label' => 'パッケージ構成情報探索', 'level' => 'medium', 'field' => 'path'],
-
-    // Webアプリケーション管理情報
-    ['pattern' => '#/(?:WEB-INF/(?:web\.xml|classes/)|META-INF/context\.xml)#i', 'label' => 'Webアプリケーション内部情報探索', 'level' => 'medium', 'field' => 'path'],
-
-    // 既知の脆弱性診断・スキャンツール
-    ['pattern' => '#\b(?:sqlmap|nikto|masscan|nmap|zgrab2?|dirbuster|gobuster|nuclei|havij|acunetix|netsparker|openvas|burpsuite|wpscan|feroxbuster|ffuf|dirsearch|whatweb|nessus|arachni|w3af)\b#i', 'label' => '既知スキャンツール', 'level' => 'medium', 'field' => 'ua'],
-
-    // SQLインジェクション
-    ['pattern' => '#\bunion\s+(?:all\s+)?select\b|\b(?:sleep|benchmark)\s*\(\s*[0-9]+#i', 'label' => 'SQLインジェクション試行', 'level' => 'high', 'field' => 'query'],
-
-    // XSS
-    ['pattern' => '#<script(?:\s|>)|<svg\b[^>]*\bonload\s*=|<img\b[^>]*\bonerror\s*=#i', 'label' => 'XSSインジェクション試行', 'level' => 'high', 'field' => 'query'],
-
-    // OSコマンドインジェクション
-    ['pattern' => '#(?:;|&&|\|\|)\s*(?:/bin/)?(?:bash|sh|cmd\.exe|powershell)(?:\s|$)#i', 'label' => 'OSコマンドインジェクション試行', 'level' => 'high', 'field' => 'query'],
-
-    // JNDIインジェクション
-    ['pattern' => '#\$\{jndi:(?:ldaps?|rmi|dns)://#i', 'label' => 'JNDIインジェクション試行', 'level' => 'high', 'field' => 'uri'],
-  ];
-
   /** 危険度の優先順位 */
   private const LEVEL_PRIORITY = [
     'low'    => 1,
@@ -215,7 +130,7 @@ class AccessLogReader
     $matched = null;
     $highest_priority = 0;
 
-    foreach (self::SUSPICIOUS_PATTERNS as $sp) {
+    foreach ((array) config('logger.suspicious_patterns', []) as $sp) {
       $field    = $sp['field'] ?? 'uri';
       $subjects = $targets[$field] ?? [];
       $priority = self::LEVEL_PRIORITY[$sp['level']] ?? 0;
@@ -253,7 +168,8 @@ class AccessLogReader
       'level'    => $matched['level'],
       'uri'      => $uri,
       'ua'       => $ua,
-      'ip'       => self::getIp($ctx),
+      // 不審アクセスの調査・遮断には接続元アドレスを使う。
+      'ip'       => filter_var($ctx['ip'] ?? '', FILTER_VALIDATE_IP) ?: '',
       'status'   => $ctx['status'] ?? '',
     ];
   }
@@ -378,6 +294,42 @@ class AccessLogReader
   }
 
   /**
+   * 指定期間の検知ログを返し、指定されたIP・URI・検出項目で絞り込む。
+   *
+   * @return \Generator<int, array>
+   */
+  public static function suspiciousEntries(
+    string $date_from, string $date_to, ?string $ip = null, string $uri = '', string $label = ''
+  ): \Generator
+  {
+    $log_dir = self::getLogDirectory();
+    foreach (self::getAvailableDates($log_dir) as $date) {
+      if ($date < $date_from || $date > $date_to) {
+        continue;
+      }
+      foreach (self::readEntries($log_dir . $date . '.log') as $entry) {
+        $ctx = $entry['context'];
+        if ($ip !== null && (filter_var($ctx['ip'] ?? '', FILTER_VALIDATE_IP) ?: '') !== $ip) {
+          continue;
+        }
+        if (!str_contains((string) ($ctx['uri'] ?? ''), $uri)) {
+          continue;
+        }
+        $detected = self::detectSuspicious($entry['datetime'], $ctx);
+        if ($detected !== null && ($label === '' || $detected['label'] === $label)) {
+          yield $detected;
+        }
+      }
+    }
+  }
+
+  /** 設定されたアクセスログディレクトリを返す。 */
+  private static function getLogDirectory(): string
+  {
+    return rtrim(rtrim(Path::root(), '/') . Config::get('logger.access.dir', '/storage/logs/access/'), '/') . '/';
+  }
+
+  /**
    * ログを読み込んでフィルタリング・ページネーション結果を返す
    *
    * @param array{
@@ -411,8 +363,7 @@ class AccessLogReader
    */
   public static function query(array $params): array
   {
-    $log_dir = rtrim(Path::root(), '/') . Config::get('logger.access.dir', '/storage/logs/access/');
-    $log_dir = rtrim($log_dir, '/') . '/';
+    $log_dir = self::getLogDirectory();
 
     // 利用可能な日付一覧を取得
     $available_dates = self::getAvailableDates($log_dir);

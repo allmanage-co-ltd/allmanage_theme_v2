@@ -4,7 +4,7 @@
  * Scanner — 既知 Cookie の定義リストと管理画面ページの提供
  *
  * - 既知 Cookie を静的定義として保持し、カテゴリ・用途・期限を管理画面に表示する
- * - ブラウザで実際に発行されている Cookie は JS 側で取得して照合する
+ * - 公開ページのレスポンスと現在のブラウザーで確認できる Cookie を照合する
  * - 管理メニュー直下（トップレベル）にページを追加する
  */
 
@@ -18,6 +18,7 @@ class Scanner
 {
     /** メニュースラッグ */
     const MENU_SLUG = 'cookie-scanner';
+    private const MAX_PATHS = 5;
 
     /** 既知 Cookie の定義リスト */
     const KNOWN_COOKIES = [
@@ -262,7 +263,9 @@ class Scanner
             return;
         }
 
-        // 既知Cookieの定義を JS に渡す
+        wp_enqueue_script('jquery');
+
+        // 既知 Cookie の定義とスキャン設定を JS に渡す
         wp_add_inline_script(
             'jquery',
             'window.CookieScannerData = ' . wp_json_encode([
@@ -270,6 +273,7 @@ class Scanner
                 'categories'   => self::CATEGORIES,
                 'ajaxUrl'      => admin_url('admin-ajax.php'),
                 'nonce'        => wp_create_nonce('cc_scan_cookies'),
+                'maxPaths'     => self::MAX_PATHS,
             ]) . ';',
             'before'
         );
@@ -284,257 +288,407 @@ class Scanner
             return;
         }
 
-        $categories  = self::CATEGORIES;
-        $known       = self::KNOWN_COOKIES;
-        $site_url    = get_site_url();
         ?>
         <div class="wrap cc-scanner">
-            <h1 class="cc-scanner__title">
-                <span class="dashicons dashicons-shield" style="font-size:28px;margin-right:8px;vertical-align:middle;color:#0d6efd;"></span>
-                Cookie 一覧
-            </h1>
-            <p class="cc-scanner__lead">
-                このサイトで使用している Cookie の一覧です。お客様への説明資料としてご活用ください。<br>
-                <strong>「現在のブラウザをスキャン」</strong> を実行すると、実際に発行されている Cookie を検出して照合します。
-            </p>
-
-            <div class="cc-scanner__actions">
-                <button type="button" id="cc-do-scan" class="button button-primary">
-                    現在のブラウザをスキャン
-                </button>
-                <a href="<?php echo esc_url($site_url); ?>" target="_blank" class="button">
-                    サイトを開く（Cookie を発行させてからスキャン）
-                </a>
-                <span id="cc-scan-status" class="cc-scan-status"></span>
+            <header class="cc-header">
+                <h1>Cookie スキャナー</h1>
+                <a href="<?php echo esc_url(home_url('/')); ?>" target="_blank" rel="noopener noreferrer" class="cc-button">公開サイトを開く ↗</a>
+            </header>
+            <hr class="wp-header-end">
+            <section class="cc-panel" aria-labelledby="cc-settings-heading">
+                <div class="cc-panel-head">
+                    <h2 id="cc-settings-heading">スキャン設定</h2>
+                </div>
+                <form id="cc-scan-form">
+                    <div class="cc-fields">
+                        <label for="cc-scan-paths">公開ページのパス</label>
+                        <textarea id="cc-scan-paths" rows="3" maxlength="2048" aria-describedby="cc-path-help" placeholder="/&#10;/contact/">/</textarea>
+                        <p id="cc-path-help" class="cc-help">トップは <code>/</code>。調べたいパスを1行ずつ入力（最大<?php echo esc_html(self::MAX_PATHS); ?>件）</p>
+                    </div>
+                    <div class="cc-form-footer">
+                        <details class="cc-scan-help">
+                            <summary>確認できる範囲</summary>
+                            <p>公開ページでは、ログインせずに取得したレスポンスの <code>Set-Cookie</code> を調べます。ページ内の JavaScript は実行しません。ブラウザーの確認では、この管理画面から参照できる Cookie を調べます。</p>
+                        </details>
+                        <div class="cc-actions">
+                            <button type="button" id="cc-browser-scan" class="cc-button">現在のブラウザーを確認</button>
+                            <button type="submit" class="cc-button cc-button-primary">公開ページをスキャン</button>
+                        </div>
+                    </div>
+                </form>
+            </section>
+            <details class="cc-panel cc-import">
+                <summary class="cc-panel-head">開発者ツールの Cookie 一覧を取り込む</summary>
+                <form id="cc-import-form" class="cc-fields">
+                    <label for="cc-import-cookies">Chrome の Cookie テーブル</label>
+                    <textarea id="cc-import-cookies" class="cc-textarea" rows="3" maxlength="1000000" aria-describedby="cc-import-help" required></textarea>
+                    <p id="cc-import-help" class="cc-help">Application → Cookies でコピーした行を貼り付けてください。値は一覧に含めず、サーバーにも送信しません。</p>
+                    <div class="cc-actions">
+                        <button type="submit" class="cc-button cc-button-primary">一覧に取り込む</button>
+                    </div>
+                    <p id="cc-import-status" class="cc-help" role="status"></p>
+                </form>
+            </details>
+            <div class="cc-feedback">
+                <p id="cc-scan-status" role="status"></p>
+                <ul id="cc-scan-pages"></ul>
             </div>
 
-            <div class="cc-notice">
-                <span class="dashicons dashicons-info-outline" style="font-size:16px;vertical-align:middle;margin-right:4px;color:#0d6efd;"></span>
-                <strong>スキャンの制限について：</strong>
-                <code>HttpOnly</code> 属性が付いた Cookie（例：<code>wordpress_logged_in_*</code>、<code>PHPSESSID</code>）は、
-                JavaScript からアクセスできないため<strong>スキャン結果に「検出」と表示されません</strong>。
-                これはブラウザのセキュリティ仕様によるもので、Cookie 自体は正常に発行されています。
-            </div>
+            <section id="cc-scan-results" class="cc-panel" aria-labelledby="cc-results-heading" hidden>
+                <div class="cc-panel-head">
+                    <h2 id="cc-results-heading">実際に確認した Cookie</h2>
+                    <label class="cc-filter"><input type="checkbox" id="cc-unclassified"> 未分類のみ</label>
+                </div>
+                <p id="cc-empty-results" hidden></p>
+                <div id="cc-result-table" class="cc-table-wrap" hidden>
+                    <table class="cc-table">
+                        <thead><tr>
+                            <th scope="col">Cookie 名</th>
+                            <th scope="col">カテゴリ・用途（参考）</th>
+                            <th scope="col">確認元</th>
+                            <th scope="col">期限・属性</th>
+                        </tr></thead>
+                        <tbody id="cc-scan-rows"></tbody>
+                    </table>
+                </div>
+            </section>
 
-            <!-- カテゴリタブ -->
-            <div class="cc-scanner__tabs" id="cc-tabs">
-                <button type="button" class="cc-tab cc-tab--active" data-tab="all">すべて</button>
-                <?php foreach ($categories as $key => $cat) : ?>
-                <button type="button" class="cc-tab" data-tab="<?php echo esc_attr($key); ?>">
-                    <span class="cc-badge" style="background:<?php echo esc_attr($cat['color']); ?>"><?php echo esc_html($cat['label']); ?></span>
-                </button>
-                <?php endforeach; ?>
-            </div>
-
-            <!-- 既知 Cookie テーブル -->
-            <div class="cc-scanner__section">
-                <h2 class="cc-scanner__section-title">既知の Cookie 定義</h2>
-                <table class="wp-list-table widefat fixed striped cc-table" id="cc-known-table">
-                    <thead>
-                        <tr>
-                            <th style="width:180px">Cookie 名</th>
-                            <th style="width:100px">カテゴリ</th>
-                            <th style="width:160px">サービス</th>
-                            <th>用途・説明</th>
-                            <th style="width:100px">有効期限</th>
-                            <th style="width:80px">発行元</th>
-                            <th style="width:80px">検出</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php foreach ($known as $name => $cookie) :
-                            $cat = $categories[$cookie['category']] ?? $categories['unknown'];
-                        ?>
-                        <tr data-category="<?php echo esc_attr($cookie['category']); ?>" class="cc-row">
-                            <td><code class="cc-cookie-name"><?php echo esc_html($name); ?></code></td>
-                            <td>
-                                <span class="cc-badge" style="background:<?php echo esc_attr($cat['color']); ?>">
-                                    <?php echo esc_html($cat['label']); ?>
-                                </span>
-                            </td>
-                            <td><?php echo esc_html($cookie['service']); ?></td>
-                            <td><?php echo esc_html($cookie['description']); ?></td>
-                            <td><?php echo esc_html($cookie['expiry']); ?></td>
-                            <td><small><?php echo esc_html($cookie['domain']); ?></small></td>
-                            <td class="cc-detected" data-name="<?php echo esc_attr($name); ?>">
-                                <span class="cc-detect-icon cc-detect--unknown" title="未スキャン">―</span>
-                            </td>
-                        </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
-
-            <!-- スキャンで見つかった未知の Cookie -->
-            <div class="cc-scanner__section" id="cc-unknown-section" style="display:none">
-                <h2 class="cc-scanner__section-title">
-                    スキャンで検出された未登録の Cookie
-                    <small style="font-weight:normal;font-size:13px;margin-left:8px;color:#6c757d">定義リストにない Cookie です。確認が必要な場合があります。</small>
-                </h2>
-                <table class="wp-list-table widefat fixed striped cc-table">
-                    <thead>
-                        <tr>
-                            <th style="width:200px">Cookie 名</th>
-                            <th style="width:100px">カテゴリ</th>
-                            <th>値（先頭50文字）</th>
-                        </tr>
-                    </thead>
-                    <tbody id="cc-unknown-tbody"></tbody>
-                </table>
-            </div>
         </div>
 
         <style>
-        .cc-notice { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 6px; padding: 10px 14px; margin-bottom: 20px; font-size: 13px; line-height: 1.6; color: #1e3a5f; }
-        .cc-notice code { background: #dbeafe; padding: 1px 5px; border-radius: 3px; font-size: 12px; }
-        .cc-scanner { max-width: 1200px; }
-        .cc-scanner__title { display: flex; align-items: center; margin-bottom: 8px; }
-        .cc-scanner__lead { color: #3c434a; margin-bottom: 20px; line-height: 1.7; }
-        .cc-scanner__actions { display: flex; align-items: center; gap: 8px; margin-bottom: 24px; flex-wrap: wrap; }
-        .cc-scan-status { font-size: 13px; color: #646970; }
-        .cc-scanner__tabs { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 2px solid #dcdcde; padding-bottom: 0; }
-        .cc-tab { background: none; border: none; border-bottom: 3px solid transparent; padding: 8px 14px; cursor: pointer; font-size: 13px; font-weight: 600; color: #646970; margin-bottom: -2px; transition: color 0.15s, border-color 0.15s; }
-        .cc-tab:hover { color: #0d6efd; }
-        .cc-tab--active { color: #0d6efd; border-bottom-color: #0d6efd; }
-        .cc-scanner__section { margin-bottom: 32px; }
-        .cc-scanner__section-title { font-size: 15px; font-weight: 700; margin: 0 0 12px; color: #1d2327; }
-        .cc-table code.cc-cookie-name { font-size: 12px; background: #f0f0f1; padding: 2px 6px; border-radius: 3px; white-space: nowrap; }
-        .cc-badge { display: inline-block; font-size: 11px; font-weight: 700; color: #fff; padding: 2px 8px; border-radius: 20px; white-space: nowrap; }
-        .cc-detect-icon { font-size: 16px; }
-        .cc-detect--found { color: #198754; }
-        .cc-detect--found::before { content: '✓'; }
-        .cc-detect--notfound { color: #adb5bd; }
-        .cc-detect--notfound::before { content: '―'; }
-        .cc-detect--unknown { color: #adb5bd; }
-        .cc-row[style*="display:none"] { display: none !important; }
+        .cc-scanner { max-width: 1240px; margin: 0 20px 0 0; padding: 40px 0 60px; color: #18181b; }
+        .cc-scanner *, .cc-scanner *::before, .cc-scanner *::after { box-sizing: border-box; }
+        .cc-header, .cc-panel-head, .cc-form-footer, .cc-actions {
+            display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 8px 12px;
+        }
+        .cc-header { margin-bottom: 20px; }
+        .cc-scanner > .notice { margin: 0 0 16px; }
+        .cc-scanner .cc-header h1 { margin: 0; padding: 0; color: inherit; font-size: 1.375rem; font-weight: 700; }
+        .cc-panel { background: #fff; border: 1px solid #e4e4e7; border-radius: 12px; overflow: hidden; }
+        .cc-panel-head { padding: 12px 16px; background: #fafafa; border-bottom: 1px solid #e4e4e7; }
+        .cc-scanner .cc-panel-head h2 { margin: 0; font-size: .875rem; color: #3f3f46; font-weight: 650; }
+        .cc-fields { padding: 14px 16px; }
+        .cc-fields label { display: block; font-size: .75rem; font-weight: 600; color: #3f3f46; }
+        .cc-scanner :is(#cc-scan-paths, .cc-textarea) {
+            display: block; width: 100%; margin: 6px 0; padding: 8px 10px; resize: vertical;
+            border: 1px solid #d4d4d8; border-radius: 7px; background: #fafafa; color: #18181b;
+            font: .8125rem/1.5 ui-monospace, monospace;
+        }
+        .cc-scanner :is(#cc-scan-paths, .cc-textarea):focus { border-color: #52525b; box-shadow: 0 0 0 1px #52525b; outline: 0; }
+        .cc-import { margin-top: 12px; }
+        .cc-import summary.cc-panel-head { display: list-item; cursor: pointer; font-size: .875rem; font-weight: 600; }
+        .cc-import:not([open]) summary { border-bottom: 0; }
+        .cc-import .cc-actions { margin-top: 8px; }
+        .cc-help, .cc-scan-help { margin: 0; color: #52525b; font-size: .75rem; line-height: 1.55; }
+        .cc-form-footer { padding: 10px 16px; border-top: 1px solid #f4f4f5; }
+        .cc-scan-help { max-width: 28rem; }
+        .cc-scan-help summary { cursor: pointer; }
+        .cc-scan-help p { margin: 6px 0 0; font-size: inherit; }
+        .cc-actions { justify-content: flex-end; margin-inline-start: auto; }
+        .cc-scanner .cc-button {
+            display: inline-flex; align-items: center; justify-content: center; min-height: 32px;
+            padding: 5px 11px; border: 1px solid #d4d4d8; border-radius: 7px; background: #fff;
+            color: #3f3f46; font: inherit; font-size: .75rem; font-weight: 600; text-decoration: none; cursor: pointer;
+        }
+        .cc-scanner .cc-button:hover { background: #f4f4f5; color: #18181b; }
+        .cc-scanner .cc-button-primary { background: #18181b; border-color: #18181b; color: #fff; }
+        .cc-scanner .cc-button-primary:hover { background: #3f3f46; color: #fff; }
+        .cc-scanner .cc-button:focus-visible, .cc-scan-help summary:focus-visible { outline: 2px solid #52525b; outline-offset: 2px; }
+        .cc-scanner .cc-button:disabled { opacity: .55; cursor: wait; }
+        .cc-feedback { margin: 16px 0; font-size: .8125rem; }
+        .cc-feedback p, #cc-scan-pages { margin: 0; }
+        #cc-scan-status { font-weight: 600; }
+        #cc-scan-pages { list-style: none; padding: 0; }
+        #cc-scan-pages:not(:empty) { margin-top: 8px; }
+        #cc-scan-pages li { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; color: #52525b; overflow-wrap: anywhere; }
+        .cc-page-failed { color: #9f1239; }
+        .cc-filter { display: inline-flex; align-items: center; gap: 6px; font-size: .75rem; color: #3f3f46; }
+        .cc-filter input { margin: 0; }
+        #cc-empty-results { margin: 0; padding: 28px 16px; text-align: center; color: #52525b; }
+        .cc-table-wrap { overflow-x: auto; }
+        .cc-table { width: 100%; min-width: 620px; border-collapse: collapse; }
+        .cc-table th {
+            padding: 9px 16px; border-bottom: 1px solid #e4e4e7; background: #fafafa;
+            color: #52525b; text-align: left; font-size: .6875rem; font-weight: 600; white-space: nowrap;
+        }
+        .cc-table td { padding: 10px 16px; border-bottom: 1px solid #f4f4f5; vertical-align: top; font-size: .8125rem; overflow-wrap: anywhere; }
+        .cc-table td:first-child { width: 18%; }
+        .cc-table td:nth-child(2) { width: 34%; }
+        .cc-table td:nth-child(3) { width: 24%; }
+        .cc-table tr:last-child td { border-bottom: 0; }
+        .cc-table tbody tr:hover { background: #fafafa; }
+        .cc-table code { font-size: .75rem; }
+        .cc-category {
+            display: inline-block; margin-inline-end: 6px; padding: 2px 6px;
+            border-radius: 5px; background: #f4f4f5; color: #3f3f46; font-size: .6875rem; font-weight: 600;
+        }
+        .cc-category-unknown { background: #fffbeb; color: #854d0e; }
+        .cc-purpose { display: block; margin-top: 4px; color: #52525b; font-size: .75rem; }
+        .cc-attribute { display: inline-block; margin: 0 4px 4px 0; padding: 2px 5px; border-radius: 4px; background: #f4f4f5; font-size: .75rem; }
+        @media (max-width: 782px) {
+            .cc-scanner { margin-inline: 0 12px; padding-top: 24px; }
+            .cc-fields, .cc-panel-head, .cc-form-footer { padding-inline: 12px; }
+        }
         </style>
 
         <script>
         (function ($) {
-            const data = window.CookieScannerData || {};
-            const known = data.knownCookies || {};
-            const categories = data.categories || {};
+            const data = window.CookieScannerData;
+            if (!data) return;
+            const patterns = Object.entries(data.knownCookies).map(([pattern, definition]) => [
+                new RegExp('^' + pattern.split('*').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$'),
+                definition
+            ]);
+            const status = $('#cc-scan-status');
+            const pages = $('#cc-scan-pages');
+            const results = $('#cc-scan-results');
+            const filter = $('#cc-unclassified');
+            let cookies = [];
 
-            // ── タブ切り替え ──────────────────────────────────
-            $('#cc-tabs').on('click', '.cc-tab', function () {
-                const tab = $(this).data('tab');
-                $('.cc-tab').removeClass('cc-tab--active');
-                $(this).addClass('cc-tab--active');
-
-                if (tab === 'all') {
-                    $('#cc-known-table .cc-row').show();
-                } else {
-                    $('#cc-known-table .cc-row').each(function () {
-                        $(this).toggle($(this).data('category') === tab);
-                    });
-                }
-            });
-
-            // ── スキャン実行 ──────────────────────────────────
-            $('#cc-do-scan').on('click', function () {
-                const $btn = $(this);
-                const $status = $('#cc-scan-status');
-
-                $btn.prop('disabled', true);
-                $status.text('スキャン中...');
-
-                // document.cookie から全 Cookie を取得
-                const browserCookies = {};
-                document.cookie.split(';').forEach(function (pair) {
-                    const idx = pair.indexOf('=');
-                    if (idx < 0) return;
-                    const name = pair.slice(0, idx).trim();
-                    const val  = pair.slice(idx + 1).trim();
-                    if (name) browserCookies[name] = val;
-                });
-
-                // 既知 Cookie との照合（ワイルドカード対応）
-                // ※ * を .* に変換する前にリテラルの . をエスケープする順序が重要
-                function patternToRegex(pattern) {
-                    return new RegExp(
-                        '^' + pattern.replace(/\./g, '\\.').replace(/\*/g, '.*') + '$'
-                    );
-                }
-
-                const foundNames = new Set();
-                Object.keys(browserCookies).forEach(function (cookieName) {
-                    Object.keys(known).forEach(function (pattern) {
-                        if (patternToRegex(pattern).test(cookieName)) {
-                            foundNames.add(pattern);
-                        }
-                    });
-                });
-
-                // 検出結果を各行に反映
-                $('#cc-known-table .cc-detected').each(function () {
-                    const name = $(this).data('name');
-                    const found = foundNames.has(name);
-                    $(this).html(
-                        found
-                            ? '<span class="cc-detect-icon cc-detect--found" title="検出されました">✓</span>'
-                            : '<span class="cc-detect-icon cc-detect--notfound" title="現在のブラウザでは未検出">―</span>'
-                    );
-                });
-
-                // 未登録 Cookie を検出
-                const unknownCookies = [];
-                Object.entries(browserCookies).forEach(function ([name, val]) {
-                    const isKnown = Object.keys(known).some(function (pattern) {
-                        return patternToRegex(pattern).test(name);
-                    });
-                    if (!isKnown) {
-                        unknownCookies.push({ name, val });
+            function renderResults() {
+                const rows = $('#cc-scan-rows').empty();
+                const visible = cookies.filter(cookie => !filter.prop('checked') || !cookie.definition);
+                for (const cookie of visible) {
+                    const definition = cookie.definition;
+                    const category = definition ? data.categories[definition.category].label : '未分類';
+                    const purpose = $('<td>').append($('<span>', { class: 'cc-category' }).text(category));
+                    if (definition) {
+                        purpose.append($('<strong>').text(definition.service), $('<span>', { class: 'cc-purpose' }).text(definition.description));
+                    } else {
+                        purpose.find('.cc-category').addClass('cc-category-unknown');
                     }
-                });
-
-                const $unknownSection = $('#cc-unknown-section');
-                const $tbody = $('#cc-unknown-tbody').empty();
-
-                if (unknownCookies.length > 0) {
-                    unknownCookies.forEach(function ({ name, val }) {
-                        $tbody.append(
-                            '<tr>' +
-                            '<td><code class="cc-cookie-name">' + escHtml(name) + '</code></td>' +
-                            '<td><span class="cc-badge" style="background:#6c757d">不明</span></td>' +
-                            '<td><small>' + escHtml(val.slice(0, 50)) + (val.length > 50 ? '…' : '') + '</small></td>' +
-                            '</tr>'
-                        );
-                    });
-                    $unknownSection.show();
-                } else {
-                    $unknownSection.hide();
+                    const attributes = $('<td>');
+                    if (cookie.attributes) {
+                        for (const attribute of cookie.attributes) {
+                            attributes.append($('<span>', { class: 'cc-attribute' }).text(attribute));
+                        }
+                    } else {
+                        attributes.text('確認対象外');
+                    }
+                    $('<tr>').append(
+                        $('<td>').append($('<code>').text(cookie.name)),
+                        purpose,
+                        $('<td>').append($('<code>').text(cookie.url)),
+                        attributes
+                    ).appendTo(rows);
                 }
 
-                const total = Object.keys(browserCookies).length;
-                const found = foundNames.size;
-                $status.text('スキャン完了 — ' + total + ' 件の Cookie を検出、うち ' + found + ' 件が既知のリストと一致しました');
-                $btn.prop('disabled', false);
-            });
-
-            function escHtml(str) {
-                return String(str)
-                    .replace(/&/g, '&amp;')
-                    .replace(/</g, '&lt;')
-                    .replace(/>/g, '&gt;')
-                    .replace(/"/g, '&quot;');
+                $('#cc-result-table').prop('hidden', visible.length === 0);
+                $('#cc-empty-results').prop('hidden', visible.length > 0).text(
+                    cookies.length ? '未分類の Cookie はありません。' : 'Cookie は検出されませんでした。'
+                );
+                results.prop('hidden', false);
             }
 
+            function showCookies(found) {
+                cookies = found.map(cookie => ({
+                    ...cookie,
+                    definition: patterns.find(([pattern]) => pattern.test(cookie.name))?.[1]
+                }));
+                const unknown = cookies.filter(cookie => !cookie.definition).length;
+                filter.prop('checked', false);
+                renderResults();
+                return cookies.length + '件検出（未分類 ' + unknown + '件）';
+            }
+
+            filter.on('change', renderResults);
+
+            $('#cc-scan-form').on('submit', async function (event) {
+                event.preventDefault();
+                const paths = [...new Set($('#cc-scan-paths').val().split(/\r?\n/).map(path => path.trim()).filter(Boolean))];
+                if (!paths.length || paths.length > data.maxPaths) {
+                    status.text('公開ページのパスを1〜' + data.maxPaths + '件入力してください。');
+                    return;
+                }
+
+                const buttons = $(this).find('button').add('#cc-import-form button').prop('disabled', true);
+                pages.empty();
+                results.prop('hidden', true);
+                status.text('公開ページをスキャン中…');
+                try {
+                    const response = await $.post(data.ajaxUrl, {
+                        action: 'cc_scan_cookies',
+                        nonce: data.nonce,
+                        paths: paths.join('\n')
+                    });
+                    if (!response.success) {
+                        status.text('スキャンに失敗しました。');
+                        return;
+                    }
+
+                    const scanned = response.data.pages;
+                    for (const page of scanned) {
+                        $('<li>').append(
+                            $('<code>').text(page.url),
+                            $('<span>', { class: page.ok ? '' : 'cc-page-failed' }).text(page.status)
+                        ).appendTo(pages);
+                    }
+                    const successful = scanned.filter(page => page.ok).length;
+                    if (!successful) {
+                        status.text('公開ページを確認できませんでした。各ページの結果を確認してください。');
+                        return;
+                    }
+                    status.text(successful + '/' + scanned.length + 'ページを確認。' + showCookies(scanned.flatMap(page => page.cookies)));
+                } catch (error) {
+                    status.text(error.responseJSON?.data?.message || '通信に失敗しました。画面を再読み込みしてから再実行してください。');
+                } finally {
+                    buttons.prop('disabled', false);
+                }
+            });
+
+            $('#cc-browser-scan').on('click', function () {
+                pages.empty();
+                const names = new Set(document.cookie.split(';').map(pair => pair.split('=', 1)[0].trim()).filter(Boolean));
+                status.text('現在のブラウザー — ' + showCookies([...names].map(name => ({
+                    name,
+                    url: window.location.pathname
+                }))));
+            });
+
+            $('#cc-import-form').on('submit', function (event) {
+                event.preventDefault();
+                const input = $('#cc-import-cookies');
+                const lines = input.val().split(/\r?\n/);
+                input.val('');
+                const imported = [];
+                for (const line of lines) {
+                    const [rawName, , rawDomain, rawPath, rawExpiry, , httpOnly, secure, sameSite] = line.split('\t');
+                    const name = rawName.trim();
+                    const domain = rawDomain?.trim() || '';
+                    const path = rawPath?.trim() || '';
+                    if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name)
+                        || !/^\.?[a-z0-9][a-z0-9.:-]*$/i.test(domain) || !path.startsWith('/')) {
+                        continue;
+                    }
+                    const attributes = [];
+                    const expiry = rawExpiry?.trim();
+                    if (expiry) attributes.push(expiry === 'Session' || expiry === 'セッション' ? 'セッション' : 'Expires=' + expiry);
+                    if (httpOnly?.trim() === '✓') attributes.push('HttpOnly');
+                    if (secure?.trim() === '✓') attributes.push('Secure');
+                    const policy = sameSite?.trim();
+                    if (policy && /^(None|Lax|Strict)$/i.test(policy)) attributes.push('SameSite=' + policy);
+                    imported.push({ name, url: domain + path, attributes });
+                }
+
+                const feedback = $('#cc-import-status');
+                if (!imported.length) {
+                    feedback.text('Cookie の行を読み取れませんでした。Chrome の Cookie テーブルから行をコピーしてください。');
+                    return;
+                }
+                feedback.empty();
+                pages.empty();
+                status.text('開発者ツールの一覧 — ' + showCookies(imported));
+            });
         })(jQuery);
         </script>
         <?php
     }
 
     /**
-     * Ajax ハンドラ（将来の拡張用）
+     * ログイン情報を使わず、自サイトの公開ページが返す Cookie を確認する。
      */
     public function ajaxScan(): void
     {
         check_ajax_referer('cc_scan_cookies', 'nonce');
 
         if (!current_user_can('manage_options')) {
-            wp_send_json_error('Forbidden', 403);
+            wp_send_json_error(['message' => '権限がありません。'], 403);
         }
 
-        wp_send_json_success([]);
+        $input = $_POST['paths'] ?? '';
+        if (!is_string($input) || strlen($input) > 2048) {
+            wp_send_json_error(['message' => '公開ページのパスを確認してください。'], 400);
+        }
+
+        $paths = array_unique(array_filter(
+            array_map('trim', preg_split('/\R/', wp_unslash($input))),
+            static fn(string $path): bool => $path !== ''
+        ));
+        if (!$paths || count($paths) > self::MAX_PATHS) {
+            wp_send_json_error(['message' => '公開ページのパスを1〜' . self::MAX_PATHS . '件入力してください。'], 400);
+        }
+
+        $pages = [];
+        foreach ($paths as $path) {
+            $decoded = rawurldecode($path);
+            if (!preg_match('~^/(?!/)[^?#\\\\\x00-\x20\x7f]*$~D', $path)
+                || !preg_match('~^/(?!/)[^?#%\\\\\x00-\x1f\x7f]*$~D', $decoded)
+                || preg_match('~(?:^|/)\.{1,2}(?:/|$)|^/(?:wp-admin|wp-login\.php|wp-json|xmlrpc\.php|wp-cron\.php)(?:/|$)~i', $decoded)) {
+                $pages[] = ['url' => $path, 'status' => '公開ページのパスを指定してください。', 'ok' => false, 'cookies' => []];
+                continue;
+            }
+
+            $pages[] = $this->scanPage(home_url($path));
+        }
+
+        wp_send_json_success(['pages' => $pages]);
+    }
+
+    /**
+     * 指定ページのレスポンスだけを確認し、転送先へのアクセスは行わない。
+     */
+    private function scanPage(string $url): array
+    {
+        $response = wp_safe_remote_get($url, [
+            'timeout' => 4,
+            'redirection' => 0,
+            'limit_response_size' => 65536,
+        ]);
+        if (is_wp_error($response)) {
+            return ['url' => $url, 'status' => 'ページを取得できませんでした。', 'ok' => false, 'cookies' => []];
+        }
+
+        $code = (int) wp_remote_retrieve_response_code($response);
+        $ok = $code >= 200 && $code < 300;
+        $cookies = [];
+        if ($ok) {
+            foreach ((array) wp_remote_retrieve_header($response, 'set-cookie') as $header) {
+                $cookie = $this->describeCookie($header, $url);
+                if ($cookie !== null) {
+                    $cookies[] = $cookie;
+                }
+            }
+        }
+
+        $status = 'HTTP ' . $code;
+        if ($ok) {
+            $status .= ' / Cookie ' . count($cookies) . '件';
+        } elseif ($code >= 300 && $code < 400) {
+            $status .= ' / リダイレクト先のパスを指定してください。';
+        }
+
+        return compact('url', 'status', 'ok', 'cookies');
+    }
+
+    /**
+     * Set-Cookie の値を破棄し、Cookie 名と確認用の属性だけを返す。
+     */
+    private function describeCookie(string $header, string $url): ?array
+    {
+        $parts = explode(';', $header);
+        $pair = explode('=', trim(array_shift($parts)), 2);
+        $name = $pair[0];
+        if (count($pair) !== 2 || !preg_match('/^[!#$%&\x27*+.^_`|~0-9A-Za-z-]+$/D', $name)) {
+            return null;
+        }
+
+        $attributes = [];
+        $labels = ['expires' => 'Expires', 'max-age' => 'Max-Age', 'domain' => 'Domain', 'path' => 'Path', 'samesite' => 'SameSite'];
+        $hasExpiry = false;
+        foreach ($parts as $part) {
+            [$attribute, $value] = array_pad(explode('=', trim($part), 2), 2, null);
+            $attribute = strtolower(trim($attribute));
+            if ($value !== null && isset($labels[$attribute])) {
+                $attributes[] = $labels[$attribute] . '=' . trim($value);
+                $hasExpiry = $hasExpiry || in_array($attribute, ['expires', 'max-age'], true);
+            } elseif (in_array($attribute, ['secure', 'httponly', 'partitioned'], true)) {
+                $attributes[] = ['secure' => 'Secure', 'httponly' => 'HttpOnly', 'partitioned' => 'Partitioned'][$attribute];
+            }
+        }
+        if (!$hasExpiry) {
+            array_unshift($attributes, 'セッション');
+        }
+
+        return compact('name', 'url', 'attributes');
     }
 }

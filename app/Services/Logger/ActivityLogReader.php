@@ -177,6 +177,7 @@ class ActivityLogReader
    *   entries: list<array>,
    *   total: int,
    *   total_pages: int,
+   *   available_dates: list<string>,
    *   ip_counts: array<string,int>,
    *   event_types: list<string>,
    * }
@@ -244,6 +245,7 @@ class ActivityLogReader
       'entries'     => array_slice($filtered, ($page - 1) * $per_page, $per_page),
       'total'       => $total,
       'total_pages' => (int) ceil($total / $per_page),
+      'available_dates' => $available_dates,
       'ip_counts'   => $ip_counts,
       'event_types' => $event_types,
     ];

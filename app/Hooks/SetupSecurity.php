@@ -17,6 +17,9 @@ use App\Services\Logger\AccessLogReader;
  */
 class SetupSecurity implements BootableWpHookInterface
 {
+  public const AUTO_BLOCK_PERIOD = '30days';
+  public const AUTO_BLOCK_THRESHOLD = 10;
+
   public function boot(): void
   {
     // バージョン情報の隠蔽
@@ -45,9 +48,10 @@ class SetupSecurity implements BootableWpHookInterface
     // ブロック済みIPからのアクセスを早期に遮断する
     add_action('init', $this->blockBannedIp(...), 1);
 
-    // IPブロック/解除 Ajax ハンドラ（管理者専用）
-    add_action('wp_ajax_allmanage_block_ip',   $this->ajaxBlockIp(...));
-    add_action('wp_ajax_allmanage_unblock_ip', $this->ajaxUnblockIp(...));
+    // IPブロック/解除・ログ取得 Ajax ハンドラ（管理者専用）
+    add_action('wp_ajax_allmanage_block_ip',    $this->ajaxBlockIp(...));
+    add_action('wp_ajax_allmanage_unblock_ip',  $this->ajaxUnblockIp(...));
+    add_action('wp_ajax_allmanage_get_ip_logs', $this->ajaxGetIpLogs(...));
 
     // 高リスク10件以上のIPを1時間ごとに自動ブロックする
     add_action('allmanage_auto_block_check', $this->runAutoBlock(...));
@@ -175,24 +179,25 @@ class SetupSecurity implements BootableWpHookInterface
    */
   public function runAutoBlock(): void
   {
-    $result = AccessLogReader::query(['period' => 'month']);
-
-    /** @var list<array{ip: string, level: string}> $suspicious */
-    $suspicious = $result['suspicious_entries'] ?? [];
-    if (empty($suspicious)) {
-      return;
-    }
+    $period = AccessLogReader::resolvePeriod(self::AUTO_BLOCK_PERIOD);
+    $released_at = (array) get_option('allmanage_ip_released_at', []);
 
     // IP別の高リスク件数を集計する
     $ip_high_counts = [];
-    foreach ($suspicious as $entry) {
-      $ip = (string) ($entry['ip'] ?? '');
-      if ($ip === '' || $ip === '不明') {
+    foreach (AccessLogReader::suspiciousEntries($period['date_from'], $period['date_to']) as $entry) {
+      $ip = $entry['ip'];
+      if ($ip === '' || $entry['level'] !== 'high') {
         continue;
       }
-      if (($entry['level'] ?? '') === 'high') {
-        $ip_high_counts[$ip] = ($ip_high_counts[$ip] ?? 0) + 1;
+
+      // 手動解除以前の検知は再ブロックの根拠から外す。
+      if (isset($released_at[$ip])) {
+        $detected_at = date_create_immutable($entry['datetime'], new \DateTimeZone('UTC'));
+        if ($detected_at === false || $detected_at->getTimestamp() <= $released_at[$ip]) {
+          continue;
+        }
       }
+      $ip_high_counts[$ip] = ($ip_high_counts[$ip] ?? 0) + 1;
     }
 
     $blocked_ips = get_option('allmanage_blocked_ips', []);
@@ -202,15 +207,19 @@ class SetupSecurity implements BootableWpHookInterface
 
     $newly_blocked = [];
     foreach ($ip_high_counts as $ip => $count) {
-      if ($count >= 10 && !in_array($ip, $blocked_ips, true)) {
+      if ($count >= self::AUTO_BLOCK_THRESHOLD && !in_array($ip, $blocked_ips, true)) {
         $blocked_ips[]   = $ip;
         $newly_blocked[] = $ip;
       }
     }
 
     if (!empty($newly_blocked)) {
-      update_option('allmanage_blocked_ips', $blocked_ips, false);
+      if (!update_option('allmanage_blocked_ips', $blocked_ips, false)
+        && get_option('allmanage_blocked_ips', []) !== $blocked_ips) {
+        return;
+      }
     }
+    update_option('allmanage_auto_block_last_run', time(), false);
   }
 
   /**
@@ -292,9 +301,75 @@ class SetupSecurity implements BootableWpHookInterface
       $blocked = [];
     }
 
+    $released_at = (array) get_option('allmanage_ip_released_at', []);
+    $released_at[$ip] = time();
+    if (!update_option('allmanage_ip_released_at', $released_at, false)
+      && get_option('allmanage_ip_released_at', []) !== $released_at) {
+      wp_send_json_error('解除日時を保存できませんでした', 500);
+    }
+
     $blocked = array_values(array_filter($blocked, fn($b) => $b !== $ip));
-    update_option('allmanage_blocked_ips', $blocked, false);
+    if (!update_option('allmanage_blocked_ips', $blocked, false)
+      && get_option('allmanage_blocked_ips', []) !== $blocked) {
+      wp_send_json_error('ブロックリストを保存できませんでした', 500);
+    }
 
     wp_send_json_success(['ip' => $ip, 'blocked' => $blocked]);
+  }
+
+  /**
+   * Ajax: 指定IPの不審アクセスログを返す（管理者専用・遅延読み込み用）
+   */
+  public function ajaxGetIpLogs(): void
+  {
+    if (!current_user_can('manage_options')) {
+      wp_send_json_error('権限がありません', 403);
+    }
+
+    $nonce = sanitize_text_field($_POST['nonce'] ?? '');
+    if (!wp_verify_nonce($nonce, 'allmanage_get_ip_logs')) {
+      wp_send_json_error('nonceが無効です', 403);
+    }
+
+    $ip      = sanitize_text_field($_POST['ip'] ?? '');
+    $period  = sanitize_text_field($_POST['period'] ?? '7days');
+    $date_from = sanitize_text_field($_POST['date_from'] ?? '');
+    $date_to   = sanitize_text_field($_POST['date_to'] ?? '');
+    $uri = is_string($_POST['uri'] ?? null) ? trim(wp_unslash($_POST['uri'])) : '';
+    $label = is_string($_POST['label'] ?? null) ? trim(wp_unslash($_POST['label'])) : '';
+
+    if (!$ip) {
+      wp_send_json_error('IPアドレスが指定されていません', 400);
+    }
+
+    $period_data = AccessLogReader::resolvePeriod($period, $date_from, $date_to);
+    $entries = iterator_to_array(AccessLogReader::suspiciousEntries(
+      $period_data['date_from'],
+      $period_data['date_to'],
+      $ip === '不明' ? '' : $ip,
+      $uri,
+      $label
+    ), false);
+    usort($entries, fn($a, $b) => strcmp($b['datetime'], $a['datetime']));
+
+    // JST変換（UTC+9）
+    $to_jst = static function (string $dt): string {
+      try {
+        $d = new \DateTimeImmutable($dt, new \DateTimeZone('UTC'));
+        return $d->setTimezone(new \DateTimeZone('Asia/Tokyo'))->format('Y-m-d H:i:s');
+      } catch (\Throwable) {
+        return $dt;
+      }
+    };
+
+    $rows = array_map(fn($e) => [
+      'datetime' => $to_jst($e['datetime']),
+      'level'    => $e['level'] ?? '',
+      'label'    => $e['label'] ?? '',
+      'uri'      => $e['uri'] ?? '',
+      'status'   => $e['status'] ?? '',
+    ], $entries);
+
+    wp_send_json_success(['ip' => $ip, 'logs' => $rows]);
   }
 }
