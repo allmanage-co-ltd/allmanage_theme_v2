@@ -40,6 +40,9 @@
     "index.php": "archive.php, single.php, page.php, category.php, taxonomy.php, search.php, searchform.php, header.php, footer.php, sidebar.php, 404.php"
   },
   "files.exclude": {
-    ".phpunit.cache": true
+    ".phpunit.cache": true,
+    ".serena": true,
+    ".claude": true,
+    ".codex": true,
   }
 }
