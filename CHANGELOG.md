@@ -2,6 +2,15 @@
 
 ---
 
+## [Unreleased] - 2026-12-15
+
+### Added
+- `app/Plugins/AioseoHook.php` を追加（AIOSEO 連携フック）
+  - AIOSEO が有効な場合のみフックを登録
+  - 404 ページで `title-tag` サポートを再有効化し、WordPress デフォルトの title 出力に委ねる
+
+---
+
 ## [Unreleased] - 2026-12-10
 
 ### Added
