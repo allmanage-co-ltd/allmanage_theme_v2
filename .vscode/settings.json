@@ -44,5 +44,7 @@
     ".serena": true,
     ".claude": true,
     ".codex": true,
+    "docker": true,
+    "vendor": true,
   }
 }
